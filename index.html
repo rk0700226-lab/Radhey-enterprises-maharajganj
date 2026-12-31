@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#102b46">
-<title>Radhey Enterprises | AC, Fridge, Washing Machine & Electrician Service</title>
+<title>Radhey Enterprises | Customer Booking Portal</title>
 <style>
 :root{--navy:#102b46;--blue:#1769aa;--gold:#ffb52e;--bg:#f4f7fb;--ink:#172536;--muted:#637286;--green:#16803c;--red:#c81e1e;--purple:#5b21b6}
 *{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;color:var(--ink);background:var(--bg);line-height:1.5}
@@ -152,17 +152,6 @@ a{color:var(--blue)}.small{font-size:13px}.pill{display:inline-block;background:
     <span id="dbStatusBadge" class="db-badge">Connecting...</span>
   </div>
   
-  <div class="mode-switch" id="publicModeSwitch">
-    <button type="button" class="mode-btn active" id="btnCustMode" onclick="openCustomerPanel()">👤 Customer</button>
-    <button type="button" class="mode-btn" id="btnAgentMode" onclick="openAgentPanel()">🛠️ Agent Portal</button>
-    <!-- PROFILE ICON LOGO FOR ADMIN LOGIN -->
-    <button type="button" class="admin-mini-logo" id="btnAdminMiniLogo" onclick="openAdminAccess()" title="Profile / Admin Login" aria-label="Profile Login">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 4c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm0 14c-2.67 0-5.03-1.33-6.47-3.36.04-2.14 4.31-3.32 6.47-3.32 2.15 0 6.43 1.18 6.47 3.32C17.03 18.67 14.67 20 12 20z"/>
-      </svg>
-    </button>
-  </div>
-
   <nav id="custNav">
     <a href="#booking" onclick="openServiceBooking('');return false;">Booking</a>
     <a href="#trackBooking">Track Booking</a>
