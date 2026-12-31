@@ -4268,9 +4268,9 @@ function openAdminAccess() {
   document.getElementById('agentSection').classList.add('hidden');
   document.getElementById('custNav').classList.add('hidden');
   document.getElementById('agentNav').classList.add('hidden');
-  document.getElementById('btnCustMode').classList.remove('active');
-  document.getElementById('btnAgentMode').classList.remove('active');
-  document.getElementById('btnAdminMiniLogo').classList.add('active');
+  var _bcm=document.getElementById('btnCustMode');if(_bcm)_bcm.classList.remove('active');
+  var _bagm=document.getElementById('btnAgentMode');if(_bagm)_bagm.classList.remove('active');
+  var _baml=document.getElementById('btnAdminMiniLogo');if(_baml)_baml.classList.add('active');var _badm=document.getElementById('btnAdminMode');if(_badm)_badm.classList.add('active');
   document.getElementById('adminSection').classList.remove('hidden');
 
   if (isAdminLoggedIn) {
@@ -4289,7 +4289,7 @@ function openAdminAccess() {
 function exitAdminToPublic() {
   document.getElementById('adminSection').classList.add('hidden');
   document.getElementById('adminNav').classList.add('hidden');
-  document.getElementById('btnAdminMiniLogo').classList.remove('active');
+  var _baml=document.getElementById('btnAdminMiniLogo');if(_baml)_baml.classList.remove('active');var _badm=document.getElementById('btnAdminMode');if(_badm)_badm.classList.remove('active');
   openCustomerPanel();
 }
 
@@ -5342,8 +5342,8 @@ function openCustomerPanel() {
   document.getElementById('agentNav').classList.add('hidden');
   document.getElementById('adminNav').classList.add('hidden');
   document.getElementById('btnCustMode').classList.add('active');
-  document.getElementById('btnAgentMode').classList.remove('active');
-  document.getElementById('btnAdminMiniLogo').classList.remove('active');
+  var _bagm=document.getElementById('btnAgentMode');if(_bagm)_bagm.classList.remove('active');
+  var _baml=document.getElementById('btnAdminMiniLogo');if(_baml)_baml.classList.remove('active');var _badm=document.getElementById('btnAdminMode');if(_badm)_badm.classList.remove('active');
   renderCustomerReviewsAndRatings();
   updateSelectedAgentUpi();
   window.scrollTo(0, 0);
@@ -5355,9 +5355,9 @@ function openAgentPanel() {
   document.getElementById('agentSection').classList.remove('hidden');
   document.getElementById('custNav').classList.add('hidden');
   document.getElementById('adminNav').classList.add('hidden');
-  document.getElementById('btnCustMode').classList.remove('active');
-  document.getElementById('btnAgentMode').classList.add('active');
-  document.getElementById('btnAdminMiniLogo').classList.remove('active');
+  var _bcm=document.getElementById('btnCustMode');if(_bcm)_bcm.classList.remove('active');
+  var _bagm=document.getElementById('btnAgentMode');if(_bagm)_bagm.classList.add('active');
+  var _baml=document.getElementById('btnAdminMiniLogo');if(_baml)_baml.classList.remove('active');var _badm=document.getElementById('btnAdminMode');if(_badm)_badm.classList.remove('active');
 
   if (loggedInAgent) {
     document.getElementById('agentLoginBox').classList.add('hidden');
@@ -7618,12 +7618,45 @@ function selectWaterPurifierOption(workType){
 }
 </script>
 
+
 <script>
-document.addEventListener('DOMContentLoaded', function(){
-  if (typeof openAgentPanel === 'function') {
-    try { openAgentPanel(); } catch(e) {}
+(function(){
+  function showStaffDefault(){
+    if (typeof openAgentPanel === 'function') {
+      try { openAgentPanel(); } catch(e) {}
+    }
+    var ag = document.getElementById('agentSection');
+    if (ag) ag.classList.remove('hidden');
   }
-});
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', showStaffDefault);
+  } else {
+    showStaffDefault();
+  }
+})();
+</script>
+
+<script>
+(function(){
+  function ensureStaffVisible(){
+    var cust = document.getElementById('customerSection');
+    if (cust) cust.classList.add('hidden');
+    var agent = document.getElementById('agentSection');
+    var admin = document.getElementById('adminSection');
+    if (agent && admin && agent.classList.contains('hidden') && admin.classList.contains('hidden')) {
+      if (typeof openAgentPanel === 'function') {
+        try { openAgentPanel(); } catch(e) { agent.classList.remove('hidden'); }
+      } else {
+        agent.classList.remove('hidden');
+      }
+    }
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', ensureStaffVisible);
+  } else {
+    ensureStaffVisible();
+  }
+})();
 </script>
 </body>
 </html>
