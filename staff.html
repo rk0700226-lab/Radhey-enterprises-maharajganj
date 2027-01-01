@@ -494,7 +494,6 @@
 
       <div class="card" id="adminUtilityActionsCard" style="margin-top:12px;">
         <div class="actions-row" style="margin-top:0;">
-          <button type="button" class="btn purple" onclick="openCreateAgentIdModal()">Create Agent ID Card (PDF &amp; WhatsApp)</button>
           <button type="button" class="btn blue" onclick="openBillModal()">Bill / Invoice (PDF)</button>
           <button type="button" class="btn green" onclick="exportMasterBackupJson()">Backup JSON</button>
           <button type="button" class="btn" onclick="openAdminAgentFormModal()">Agent Form</button>
@@ -610,7 +609,7 @@
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
             <h3 style="margin:0;color:#102b46;">Agent Board — All Options</h3>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="btn purple" onclick="openCreateAgentIdModal()">Create Agent ID Card</button>
+              <button type="button" class="btn purple" id="btnAgentBoardCreateId" onclick="openCreateAgentIdModal()">Create Agent ID Card (Pending: <span id="agentBoardPendingIdCount">0</span>)</button>
               <button type="button" class="btn" onclick="openAdminAgentFormModal()">Agent Form Config</button>
               <button type="button" class="btn secondary" onclick="resetDefaultAgentCreds()">Reset Agent Login</button>
             </div>
@@ -725,7 +724,7 @@
       <div><label>Role / Trade (Auto-filled)<input type="text" id="newAgTrade" value="AC, Fridge &amp; Appliance Technician" /></label></div>
       <div class="full"><label>Validity<input type="text" id="newAgValidity" value="2027-12-31" /></label></div>
       <div class="full actions-row">
-        <button type="submit" class="btn purple">Create ID Card &amp; Send Link on WhatsApp</button>
+        <button type="submit" class="btn wa" id="btnSendAgentIdWa">Send ID</button>
         <button type="button" class="btn secondary" onclick="closeModal('createAgentModal')">Close</button>
       </div>
     </form>
@@ -1847,6 +1846,24 @@ function buildIdCardHtml(ag) {
     "</div>";
 }
 
+
+function downloadAgentIdCardFile(ag) {
+  const safeName = String(ag.id || "agent-id").replace(/[^a-zA-Z0-9_-]/g, "_");
+  const cardHtml = "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Agent ID Card - " + (ag.id || "") + "</title>" +
+    "<style>body{font-family:Arial,sans-serif;background:#f4f7fb;display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0;}" +
+    ".card{background:#fff;border:3px solid #102b46;border-radius:16px;padding:20px;max-width:380px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,0.12);}</style></head><body>" +
+    "<div class='card'>" + buildIdCardHtml(ag) + "</div></body></html>";
+  const blob = new Blob([cardHtml], { type: "text/html;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "Radhey-Agent-ID-" + safeName + ".html";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+}
+
 function buildAgentIdCardLink(ag) {
   const payload = btoa(unescape(encodeURIComponent(JSON.stringify({
     id: ag.id,
@@ -1921,15 +1938,29 @@ function autoFillAgentByPhone(val) {
   }
 }
 
+function getPendingAgentIdsList() {
+  const agents = loadJson(KEYS.agents, []);
+  const regs = loadJson("re_agent_registrations_v1", []);
+  const seen = new Set();
+  const out = [];
+  regs.concat(agents).forEach(function (r) {
+    if (!r || !r.id) return;
+    const key = String(r.id).trim().toUpperCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (r.status === "Pending") out.push(r);
+  });
+  return out;
+}
+
+function updateAgentBoardPendingCount() {
+  const el = document.getElementById("agentBoardPendingIdCount");
+  if (!el) return;
+  el.textContent = String(getPendingAgentIdsList().length);
+}
+
 function openCreateAgentIdModal() {
   document.getElementById("agentIdCardBox").classList.add("hidden");
-  document.getElementById("autoFillStatus").textContent = "";
-  document.getElementById("newAgPhone").value = "";
-  document.getElementById("newAgName").value = "";
-  document.getElementById("newAgEmail").value = "";
-  document.getElementById("newAgId").value = "";
-  document.getElementById("newAgPass").value = "";
-  currentAgPhotoDataUrl = "";
   const pool = getAllRegisteredAgents();
   const dl = document.getElementById("agentPhonesDatalist");
   if (dl) {
@@ -1938,6 +1969,44 @@ function openCreateAgentIdModal() {
       return "<option value='" + p + "'>" + (a.name || "") + " (" + (a.id || "") + ")</option>";
     }).join("");
   }
+
+  const pendingList = getPendingAgentIdsList();
+  const firstPending = pendingList[0] || null;
+  const autoId = generateUniqueAgentId(firstPending ? firstPending.phone : "0000");
+
+  document.getElementById("newAgPhone").value = firstPending ? (firstPending.phone || "") : "";
+  document.getElementById("newAgName").value = firstPending ? (firstPending.name || "") : "Radhey Technician";
+  document.getElementById("newAgEmail").value = firstPending ? (firstPending.email || "agent@radheyenterprises.in") : "agent@radheyenterprises.in";
+  document.getElementById("newAgId").value = autoId;
+  document.getElementById("newAgPass").value = firstPending ? (firstPending.pass || "8853086809") : "8853086809";
+  currentAgPhotoDataUrl = firstPending ? (firstPending.photo || "") : "";
+
+  const statusEl = document.getElementById("autoFillStatus");
+  if (statusEl) {
+    statusEl.textContent = "Auto ID ready: " + autoId + " (Pending IDs: " + pendingList.length + ")";
+    statusEl.style.color = "#16803c";
+  }
+
+  const previewAg = {
+    id: autoId,
+    name: document.getElementById("newAgName").value.trim(),
+    email: document.getElementById("newAgEmail").value.trim(),
+    phone: document.getElementById("newAgPhone").value.trim(),
+    pass: document.getElementById("newAgPass").value.trim(),
+    trade: document.getElementById("newAgTrade").value.trim(),
+    validity: document.getElementById("newAgValidity").value.trim(),
+    photo: currentAgPhotoDataUrl
+  };
+  const cardBox = document.getElementById("agentIdCardBox");
+  const cardLink = buildAgentIdCardLink(previewAg);
+  cardBox.innerHTML = buildIdCardHtml(previewAg) +
+    "<div style='margin-top:10px;font-size:12px;word-break:break-all;'><b>Download Link:</b> <a href='" + cardLink + "' target='_blank'>" + cardLink + "</a></div>" +
+    "<div class='actions-row'>" +
+      "<button type='button' class='btn blue' onclick='downloadAgentIdCardFile(" + JSON.stringify(previewAg) + ")'>Download ID Card</button>" +
+      "<button type='button' class='btn wa' onclick='shareIdCardOnWhatsApp(" + JSON.stringify(previewAg) + ")'>Send ID</button>" +
+    "</div>";
+  cardBox.classList.remove("hidden");
+
   openModal("createAgentModal");
 }
 
@@ -2000,6 +2069,7 @@ function checkPublicIdCardLink() {
     const data = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(token)))));
     document.getElementById("publicIdCardContent").innerHTML = buildIdCardHtml(data);
     openModal("publicIdCardView");
+    downloadAgentIdCardFile(data);
   } catch (err) {
     console.warn("Invalid ID card link", err);
   }
@@ -2450,6 +2520,7 @@ function renderAdminAll() {
   document.getElementById("adminCountBills").textContent = billsList.length;
   const newRegCountCard = document.getElementById("adminCountNewReg");
   if (newRegCountCard) newRegCountCard.textContent = String(pendingRegs.length);
+  updateAgentBoardPendingCount();
   updateAdminNotificationBadge();
 
   const filtAgents = approvedAgents.filter(function (a) {
