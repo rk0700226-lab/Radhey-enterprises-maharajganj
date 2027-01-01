@@ -2007,17 +2007,25 @@ function updateAgentBoardPendingCount() {
 function openPendingAgentIdCardsModal() {
   const agents = loadJson(KEYS.agents, []);
   const regs = loadJson("re_agent_registrations_v1", []);
-  const pending = getPendingAgentIdsList().map(function (r) {
-    const matchAg = agents.find(function (a) { return String(a.id).trim() === String(r.id).trim(); }) || {};
-    const matchReg = regs.find(function (x) { return String(x.id).trim() === String(r.id).trim(); }) || {};
-    return Object.assign({}, matchReg, matchAg, r, {
-      photo: r.photo || matchAg.photo || matchReg.photo || ""
-    });
+  const mergedMap = new Map();
+
+  regs.concat(agents).forEach(function (r) {
+    if (!r || !r.id) return;
+    const key = String(r.id).trim().toUpperCase();
+    const prev = mergedMap.get(key) || {};
+    mergedMap.set(key, Object.assign({}, prev, r, {
+      photo: r.photo || prev.photo || ""
+    }));
+  });
+
+  const pending = Array.from(mergedMap.values()).filter(function (item) {
+    return (item.status || "Pending") === "Pending";
   });
 
   const countEl = document.getElementById("pendingIdCardsModalCount");
   if (countEl) countEl.textContent = String(pending.length);
-  updateAgentBoardPendingCount();
+  const boardCountEl = document.getElementById("agentBoardPendingIdCount");
+  if (boardCountEl) boardCountEl.textContent = String(pending.length);
 
   const listEl = document.getElementById("pendingAgentIdCardsList");
   if (!listEl) return;
@@ -2030,10 +2038,9 @@ function openPendingAgentIdCardsModal() {
       const cardLink = buildAgentIdCardLink(ag);
       return "<div class='card' style='margin-bottom:14px;border:1px solid #cbd5e1;'>" +
         buildIdCardHtml(ag) +
-        "<div style='margin-top:10px;font-size:12px;word-break:break-all;'><b>ID Card Link:</b> <a href='" + cardLink + "' target='_blank'>" + cardLink + "</a></div>" +
+        "<div style='margin-top:10px;font-size:12px;word-break:break-all;'><b>WhatsApp No.:</b> " + (ag.phone || "-") + " | <b>ID Card Link:</b> <a href='" + cardLink + "' target='_blank'>" + cardLink + "</a></div>" +
         "<div class='actions-row'>" +
           "<button type='button' class='btn wa' onclick='sharePendingAgentIdCardByIndex(" + i + ")'>Share</button>" +
-          "<button type='button' class='btn blue' onclick='downloadPendingAgentIdCardByIndex(" + i + ")'>Download ID Card</button>" +
         "</div>" +
       "</div>";
     }).join("");
@@ -2143,17 +2150,25 @@ function createAgentIdCard(e) {
 }
 
 function shareIdCardOnWhatsApp(ag) {
+  if (!ag) return;
   const cardLink = buildAgentIdCardLink(ag);
   const msg = "Welcome to Radhey Enterprises!\n" +
     "Aapka Agent ID Card ready hai.\n" +
-    "Agent ID: " + ag.id + "\n" +
-    "Name: " + ag.name + "\n" +
+    "Agent ID: " + (ag.id || "-") + "\n" +
+    "Name: " + (ag.name || "-") + "\n" +
     "Password: " + (ag.pass || "-") + "\n\n" +
-    "Apna ID Card open karne ke liye is link par click karein:\n" + cardLink + "\n\n" +
+    "ID Card Link:\n" + cardLink + "\n\n" +
     "Portal Login: https://rk0700226-lab.github.io/Radhey-enterprises-maharajganj/staff.html";
-  const digits = String(ag.phone || "").replace(/\D/g, "");
-  if (digits) {
-    window.open("https://wa.me/91" + digits.slice(-10) + "?text=" + encodeURIComponent(msg), "_blank");
+  const digits = String(ag.phone || ag.mobile || ag.whatsapp || "").replace(/\D/g, "");
+  const phone10 = digits.length >= 10 ? digits.slice(-10) : digits;
+  if (!phone10) {
+    alert("Is agent ka WhatsApp number nahi mila.");
+    return;
+  }
+  const waUrl = "https://wa.me/91" + phone10 + "?text=" + encodeURIComponent(msg);
+  const win = window.open(waUrl, "_blank", "noopener,noreferrer");
+  if (!win) {
+    window.location.href = waUrl;
   }
 }
 
