@@ -1941,6 +1941,7 @@ function resolveAgentRegistrationRecord(agOrId) {
   merged.status = agHit.status || regHit.status || target.status || "Pending";
   merged.validity = regHit.validity || agHit.validity || target.validity || "2026-2027";
   merged.photo = regHit.photo || target.photo || agHit.photo || shortRec.photo || "";
+  merged.aadhaar = regHit.aadhaar || agHit.aadhaar || target.aadhaar || shortRec.aadhaar || "";
   // Never expose password on ID cards or QR verification links
   delete merged.pass;
   delete merged.password;
@@ -2034,23 +2035,42 @@ function downloadAgentIdCardFile(ag) {
 function buildAgentIdCardLink(ag) {
   const rec = resolveAgentRegistrationRecord(ag);
   const code = String(rec.id || "ID").trim();
+  const compactRec = {
+    id: rec.id || "",
+    name: rec.name || "",
+    email: rec.email || "",
+    phone: rec.phone || "",
+    trade: rec.trade || "",
+    upi: rec.upi || "",
+    validity: rec.validity || "2026-2027",
+    status: rec.status || "Pending",
+    photo: rec.photo || ""
+  };
   try {
     const map = loadJson("re_short_idcards_v1", {});
-    map[code] = {
-      id: rec.id || "",
-      name: rec.name || "",
-      email: rec.email || "",
-      phone: rec.phone || "",
-      trade: rec.trade || "",
-      upi: rec.upi || "",
-      validity: rec.validity || "2026-2027",
-      status: rec.status || "Pending",
-      photo: rec.photo || ""
-    };
+    map[code] = compactRec;
     saveJson("re_short_idcards_v1", map);
   } catch (e) {}
   const baseUrl = "https://rk0700226-lab.github.io/Radhey-enterprises-maharajganj/staff.html";
-  return baseUrl + "?verify=1&idcard=" + encodeURIComponent(code);
+  let extra = "";
+  try {
+    const metaOnly = {
+      id: compactRec.id,
+      name: compactRec.name,
+      email: compactRec.email,
+      phone: compactRec.phone,
+      trade: compactRec.trade,
+      upi: compactRec.upi,
+      validity: compactRec.validity,
+      status: compactRec.status,
+      photo: (compactRec.photo && compactRec.photo.length < 3200) ? compactRec.photo : ""
+    };
+    const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(metaOnly))));
+    if (encoded.length < 4200) {
+      extra = "&d=" + encodeURIComponent(encoded);
+    }
+  } catch (e) {}
+  return baseUrl + "?verify=1&idcard=" + encodeURIComponent(code) + extra;
 }
 
 function getAllRegisteredAgents() {
@@ -2189,9 +2209,24 @@ function openPendingAgentIdCardsModal() {
     window.__pendingIdCardsCache = pending;
     listEl.innerHTML = pending.map(function (ag, i) {
       const cardLink = buildAgentIdCardLink(ag);
-      return "<div class='card' style='margin-bottom:14px;border:1px solid #cbd5e1;'>" +
-        buildIdCardHtml(ag) +
-        "<div style='margin-top:8px;font-size:12px;color:#475569;'><b>WhatsApp No.:</b> " + (ag.phone || "-") + "</div>" +
+      const maskedAadhaar = ag.aadhaar ? ("XXXX-XXXX-" + String(ag.aadhaar).slice(-4)) : "-";
+      const badgeCls = ag.status === "Approved" ? "" : (ag.status === "Blocked" ? "red" : "gold");
+      return "<div class='card' style='margin-bottom:16px;border:1.5px solid #cbd5e1;'>" +
+        "<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;'>" +
+          "<div><b>Agent Full Details</b> <span class='badge " + badgeCls + "'>" + (ag.status || "Pending") + "</span></div>" +
+          "<button type='button' class='btn wa' onclick='sharePendingAgentIdCardByIndex(" + i + ")'>Share ID Card Link</button>" +
+        "</div>" +
+        "<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.7;margin-bottom:12px;'>" +
+          "<b>Agent ID:</b> " + (ag.id || "-") + " | <b>Name:</b> " + (ag.name || "-") + "<br>" +
+          "<b>Phone / WhatsApp:</b> " + (ag.phone || "-") + " | <b>Email:</b> " + (ag.email || "-") + "<br>" +
+          "<b>Designation / Trade:</b> " + (ag.trade || "-") + " | <b>UPI:</b> " + (ag.upi || "-") + "<br>" +
+          "<b>Aadhaar:</b> " + maskedAadhaar + " | <b>Validity:</b> " + (ag.validity || "2026-2027") +
+        "</div>" +
+        buildIdCardHtml(Object.assign({}, ag, {
+          name: ag.name || "Agent",
+          phone: ag.phone || "",
+          photo: ag.photo || ""
+        })) +
         "<div class='actions-row'>" +
           "<button type='button' class='btn wa' onclick='sharePendingAgentIdCardByIndex(" + i + ")'>Share ID Card Link</button>" +
         "</div>" +
@@ -2352,17 +2387,29 @@ function checkPublicIdCardLink() {
   try {
     const params = new URLSearchParams(window.location.search);
     const token = params.get("idcard");
-    if (!token) return;
-    let data = null;
+    const dParam = params.get("d");
+    if (!token && !dParam) return;
+    let data = { id: token || "" };
     const shortMap = loadJson("re_short_idcards_v1", {});
-    if (shortMap && shortMap[token]) {
+    if (token && shortMap && shortMap[token]) {
       data = Object.assign({}, shortMap[token]);
-    } else {
+    }
+    if (dParam) {
       try {
-        data = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(token)))));
-      } catch (e) {
-        data = { id: token };
-      }
+        const parsed = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(dParam)))));
+        if (parsed && typeof parsed === "object") {
+          data = Object.assign({}, data, parsed);
+          if (token && shortMap) {
+            shortMap[token] = Object.assign({}, shortMap[token] || {}, parsed);
+            saveJson("re_short_idcards_v1", shortMap);
+          }
+        }
+      } catch (e) {}
+    } else if (token && (!shortMap || !shortMap[token])) {
+      try {
+        const parsed = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(token)))));
+        if (parsed && typeof parsed === "object") data = Object.assign({}, data, parsed);
+      } catch (e) {}
     }
     data = resolveAgentRegistrationRecord(data);
     const verifiedBanner = "<div style='background:#0c2340;color:#4ade80;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:800;text-align:center;margin-bottom:10px;'>RADHEY ENTERPRISES — AGENT VERIFIED</div>";
