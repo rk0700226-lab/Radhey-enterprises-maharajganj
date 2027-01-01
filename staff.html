@@ -268,9 +268,35 @@
     #adminUtilityActionsCard .actions-row,#agentDashboard .card .actions-row{gap:10px}
     table{border-radius:12px;overflow:hidden;border:1px solid #e2e8f0}
     th{font-size:12px;text-transform:uppercase;letter-spacing:.4px}
+
+    .hack-term{background:#050b10;color:#22ff88;border:1px solid #14532d;border-radius:12px;padding:14px 16px;font-family:"Courier New",Consolas,monospace;font-size:12.5px;line-height:1.65;margin-top:12px;box-shadow:0 10px 28px rgba(0,0,0,0.35);white-space:pre-line;}
+    .hack-term .ok{color:#4ade80;font-weight:800;}
+    .hack-term .warn{color:#facc15;font-weight:700;}
+    .hack-term .err{color:#f87171;font-weight:800;}
+
+    .hack-fs-overlay{position:fixed;inset:0;z-index:100000;background:#020609;color:#22ff88;font-family:"Courier New",Consolas,monospace;padding:24px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;box-shadow:inset 0 0 120px rgba(0,255,120,0.08);}
+    .hack-fs-overlay.hidden{display:none!important;}
+    .hack-fs-header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #14532d;padding-bottom:10px;font-size:13px;color:#4ade80;letter-spacing:1px;}
+    .hack-fs-stream{flex:1;overflow:hidden;padding:16px 0;font-size:13.5px;line-height:1.45;white-space:pre-wrap;word-break:break-word;}
+    .hack-fs-status{border-top:1px solid #14532d;padding-top:12px;font-size:16px;font-weight:800;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;}
+    .hack-fs-overlay .ok{color:#4ade80;font-weight:800;}
+    .hack-fs-overlay .warn{color:#facc15;font-weight:700;}
+    .hack-fs-overlay .err{color:#f87171;font-weight:800;}
   </style>
 </head>
 <body>
+
+<div id="agentHackFullscreen" class="hack-fs-overlay hidden" aria-live="polite">
+  <div class="hack-fs-header">
+    <span>RADHEY-NET // SECURE AGENT AUTH TUNNEL</span>
+    <span id="hackFsNode">NODE: 0x7F-IN</span>
+  </div>
+  <div id="agentHackStream" class="hack-fs-stream"></div>
+  <div class="hack-fs-status">
+    <span id="agentHackStatusText">INITIALIZING...</span>
+  </div>
+</div>
+
 <header>
   <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
     <div class="brand">Radhey <span>Enterprises</span></div>
@@ -317,7 +343,9 @@
         </div>
         <div class="full">
           <button type="submit" class="btn">Agent Login</button>
+          <button type="button" class="btn secondary" style="margin-left:8px;" onclick="openAgentRegisterModal()">New Registration Agent</button>
           <div id="agentLoginError" class="error-banner hidden"></div>
+          <div id="agentHackTerminal" class="hack-term hidden"></div>
         </div>
       </form>
     </div>
@@ -459,6 +487,7 @@
           <button type="button" class="btn purple" onclick="openCreateAgentIdModal()">Create Agent ID Card (PDF &amp; WhatsApp)</button>
           <button type="button" class="btn blue" onclick="openBillModal()">Bill / Invoice (PDF)</button>
           <button type="button" class="btn green" onclick="exportMasterBackupJson()">Backup JSON</button>
+          <button type="button" class="btn" onclick="openAdminAgentFormModal()">Agent Form</button>
         </div>
       </div>
 
@@ -724,6 +753,117 @@
   </div>
 </div>
 
+
+<!-- Agent New Registration Modal -->
+<div id="agentRegisterModal" class="modal-backdrop">
+  <div class="modal-card">
+    <h3>New Registration Agent</h3>
+    <form id="agentRegisterForm" onsubmit="submitAgentRegistration(event)">
+      <div><label>Full Name *<input type="text" id="regAgName" required /></label></div>
+      <div><label>Mobile / WhatsApp *<input type="tel" id="regAgPhone" pattern="[0-9]{10,15}" placeholder="10-digit mobile" required /></label></div>
+      <div><label>Email *<input type="email" id="regAgEmail" placeholder="agent@radheyenterprises.in" required /></label></div>
+      <div><label>Aadhaar Number *<input type="text" id="regAgAadhaar" pattern="[0-9]{12}" maxlength="12" placeholder="12-digit Aadhaar number" required /></label></div>
+      <div><label>Create Password *<input type="password" id="regAgPass" required /></label></div>
+      <div><label>Role / Trade *<input type="text" id="regAgTrade" value="AC, Fridge &amp; Appliance Technician" required /></label></div>
+      <div class="full"><label>Small Photo *<input type="file" id="regAgPhotoFile" accept="image/*" onchange="handleRegAgPhotoUpload(this)" required /></label></div>
+      <div class="full actions-row">
+        <button type="submit" class="btn green">Register Agent</button>
+        <button type="button" class="btn secondary" onclick="closeModal('agentRegisterModal')">Close</button>
+      </div>
+      <div id="regAgMsg" class="full success-banner hidden"></div>
+    </form>
+  </div>
+</div>
+
+
+<!-- Admin Panel: Agent Registration Form Editor & Compulsory Checkmark Modal -->
+<div id="adminAgentFormModal" class="modal-backdrop">
+  <div class="modal-card" style="max-width:620px;">
+    <h3>Admin — Agent Registration Form Config</h3>
+    <div class="small muted" style="margin-bottom:10px;">
+      Checkmark lagane par wo field registration form mein compulsory (required) rahega.
+    </div>
+    <form onsubmit="saveAdminAgentFormConfig(event)">
+      <div class="full" style="border:1px solid #e2e8f0;border-radius:12px;padding:12px;background:#f8fafc;">
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">
+          <label style="display:flex;align-items:center;gap:8px;margin:0;"><input type="checkbox" id="cfgReqName" style="width:auto;margin:0;" checked /> Full Name (Compulsory)</label>
+          <label style="display:flex;align-items:center;gap:8px;margin:0;"><input type="checkbox" id="cfgReqPhone" style="width:auto;margin:0;" checked /> Mobile / WhatsApp (Compulsory)</label>
+          <label style="display:flex;align-items:center;gap:8px;margin:0;"><input type="checkbox" id="cfgReqEmail" style="width:auto;margin:0;" checked /> Email (Compulsory)</label>
+          <label style="display:flex;align-items:center;gap:8px;margin:0;"><input type="checkbox" id="cfgReqAadhaar" style="width:auto;margin:0;" checked /> Aadhaar Number (Compulsory)</label>
+          <label style="display:flex;align-items:center;gap:8px;margin:0;"><input type="checkbox" id="cfgReqPass" style="width:auto;margin:0;" checked /> Password (Compulsory)</label>
+          <label style="display:flex;align-items:center;gap:8px;margin:0;"><input type="checkbox" id="cfgReqTrade" style="width:auto;margin:0;" checked /> Role / Trade (Compulsory)</label>
+          <label style="display:flex;align-items:center;gap:8px;margin:0;"><input type="checkbox" id="cfgReqPhoto" style="width:auto;margin:0;" checked /> Small Photo (Compulsory)</label>
+        </div>
+      </div>
+
+      <div class="full">
+        <label>Select Saved Agent Registration to Edit
+          <select id="editRegAgentSelect" onchange="loadSelectedRegAgentForEdit(this.value)"></select>
+        </label>
+      </div>
+      <div><label>Full Name<input type="text" id="editRegName" required /></label></div>
+      <div><label>Mobile / WhatsApp<input type="tel" id="editRegPhone" required /></label></div>
+      <div><label>Email<input type="email" id="editRegEmail" required /></label></div>
+      <div><label>Aadhaar Number<input type="text" id="editRegAadhaar" maxlength="12" required /></label></div>
+      <div><label>Password<input type="text" id="editRegPass" required /></label></div>
+      <div><label>Role / Trade<input type="text" id="editRegTrade" required /></label></div>
+      <div class="full">
+        <label>Status
+          <select id="editRegStatus">
+            <option value="Pending">Pending</option>
+            <option value="Approved">Approved</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="full actions-row">
+        <button type="submit" class="btn green">Save Form &amp; Agent Edit</button>
+        <button type="button" class="btn secondary" onclick="closeModal('adminAgentFormModal')">Close</button>
+      </div>
+      <div id="adminAgFormMsg" class="full success-banner hidden"></div>
+    </form>
+  </div>
+</div>
+
+
+<!-- Admin Panel: Agent Profile Modal -->
+<div id="agentProfileModal" class="modal-backdrop">
+  <div class="modal-card" style="max-width:560px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+      <h3 style="margin:0;">Agent Profile</h3>
+      <div style="display:flex;gap:6px;">
+        <button type="button" class="btn" id="btnToggleProfileEdit" onclick="toggleAgentProfileEditMode()">Edit Profile</button>
+        <button type="button" class="btn secondary" onclick="closeModal('agentProfileModal')">Close</button>
+      </div>
+    </div>
+    <div id="agentProfileBody" style="font-size:14px;line-height:1.75;"></div>
+    <form id="agentProfileEditForm" class="hidden" onsubmit="saveEditedAgentProfile(event)" style="margin-top:14px;border-top:1px solid #e2e8f0;padding-top:14px;">
+      <input type="hidden" id="editProfIdx" value="-1" />
+      <div><label>Full Name *<input type="text" id="editProfName" required /></label></div>
+      <div><label>Mobile / WhatsApp *<input type="tel" id="editProfPhone" required /></label></div>
+      <div><label>Email *<input type="email" id="editProfEmail" required /></label></div>
+      <div><label>Aadhaar (12-digit)<input type="text" id="editProfAadhaar" maxlength="12" /></label></div>
+      <div><label>Role / Trade *<input type="text" id="editProfTrade" required /></label></div>
+      <div><label>Validity<input type="text" id="editProfValidity" value="2027-12-31" /></label></div>
+      <div>
+        <label>Status
+          <select id="editProfStatus">
+            <option value="Pending">Pending</option>
+            <option value="Approved">Approved</option>
+            <option value="Blocked">Blocked</option>
+          </select>
+        </label>
+      </div>
+      <div><label>Small Photo (Optional)<input type="file" id="editProfPhotoFile" accept="image/*" onchange="handleEditProfPhotoUpload(this)" /></label></div>
+      <div class="full actions-row">
+        <button type="submit" class="btn green">Save Profile</button>
+        <button type="button" class="btn secondary" onclick="toggleAgentProfileEditMode(false)">Cancel</button>
+      </div>
+      <div id="editProfMsg" class="full success-banner hidden"></div>
+    </form>
+  </div>
+</div>
+
 <!-- A4 Bill / Invoice Modal -->
 <div id="billModal" class="modal-backdrop">
   <div class="modal-card" style="max-width:840px;">
@@ -778,7 +918,8 @@ const KEYS = {
   complains: "re_complains_v1",
   payments: "re_payments_v1",
   bank: "re_agent_bank_v1",
-  bills: "re_bills_v1"
+  bills: "re_bills_v1",
+  regFormCfg: "re_agent_reg_form_cfg_v1"
 };
 
 const memStore = {};
@@ -845,21 +986,286 @@ function syncAuthViews() {
   if (adAuthed) renderAdminAll();
 }
 
+
+let regAgPhotoDataUrl = "";
+function handleRegAgPhotoUpload(input) {
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function (ev) {
+    const img = new Image();
+    img.onload = function () {
+      const canvas = document.createElement("canvas");
+      canvas.width = 120;
+      canvas.height = 120;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, 120, 120);
+      regAgPhotoDataUrl = canvas.toDataURL("image/jpeg", 0.72);
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function openAgentRegisterModal() {
+  applyRegFormConfigToModal();
+  regAgPhotoDataUrl = "";
+  const msg = document.getElementById("regAgMsg");
+  if (msg) { msg.classList.add("hidden"); msg.textContent = ""; }
+  openModal("agentRegisterModal");
+}
+
+function getRegFormConfig() {
+  return loadJson(KEYS.regFormCfg, {
+    name: true, phone: true, email: true, aadhaar: true, pass: true, trade: true, photo: true
+  });
+}
+
+function applyRegFormConfigToModal() {
+  const cfg = getRegFormConfig();
+  const map = [
+    ["regAgName", cfg.name],
+    ["regAgPhone", cfg.phone],
+    ["regAgEmail", cfg.email],
+    ["regAgAadhaar", cfg.aadhaar],
+    ["regAgPass", cfg.pass],
+    ["regAgTrade", cfg.trade],
+    ["regAgPhotoFile", cfg.photo]
+  ];
+  map.forEach(function (pair) {
+    const el = document.getElementById(pair[0]);
+    if (el) el.required = !!pair[1];
+  });
+}
+
+function openAdminAgentFormModal() {
+  const cfg = getRegFormConfig();
+  document.getElementById("cfgReqName").checked = !!cfg.name;
+  document.getElementById("cfgReqPhone").checked = !!cfg.phone;
+  document.getElementById("cfgReqEmail").checked = !!cfg.email;
+  document.getElementById("cfgReqAadhaar").checked = !!cfg.aadhaar;
+  document.getElementById("cfgReqPass").checked = !!cfg.pass;
+  document.getElementById("cfgReqTrade").checked = !!cfg.trade;
+  document.getElementById("cfgReqPhoto").checked = !!cfg.photo;
+  document.getElementById("adminAgFormMsg").classList.add("hidden");
+
+  const regs = getAllRegisteredAgents();
+  const sel = document.getElementById("editRegAgentSelect");
+  sel.innerHTML = regs.length === 0
+    ? "<option value=''>No saved registrations</option>"
+    : regs.map(function (r, i) {
+        return "<option value='" + i + "'>" + (r.name || "Agent") + " (" + (r.phone || r.id) + ")</option>";
+      }).join("");
+  if (regs.length > 0) loadSelectedRegAgentForEdit("0");
+  openModal("adminAgentFormModal");
+}
+
+function loadSelectedRegAgentForEdit(idxStr) {
+  const regs = getAllRegisteredAgents();
+  const r = regs[Number(idxStr)];
+  if (!r) return;
+  document.getElementById("editRegName").value = r.name || "";
+  document.getElementById("editRegPhone").value = r.phone || "";
+  document.getElementById("editRegEmail").value = r.email || "";
+  document.getElementById("editRegAadhaar").value = r.aadhaar || "";
+  document.getElementById("editRegPass").value = r.pass || "";
+  document.getElementById("editRegTrade").value = r.trade || "AC, Fridge & Appliance Technician";
+  document.getElementById("editRegStatus").value = r.status || "Pending";
+}
+
+function saveAdminAgentFormConfig(e) {
+  e.preventDefault();
+  const cfg = {
+    name: document.getElementById("cfgReqName").checked,
+    phone: document.getElementById("cfgReqPhone").checked,
+    email: document.getElementById("cfgReqEmail").checked,
+    aadhaar: document.getElementById("cfgReqAadhaar").checked,
+    pass: document.getElementById("cfgReqPass").checked,
+    trade: document.getElementById("cfgReqTrade").checked,
+    photo: document.getElementById("cfgReqPhoto").checked
+  };
+  saveJson(KEYS.regFormCfg, cfg);
+  applyRegFormConfigToModal();
+
+  const regs = getAllRegisteredAgents();
+  const selIdx = Number(document.getElementById("editRegAgentSelect").value);
+  if (regs.length > 0 && regs[selIdx]) {
+    const phoneDigits = String(document.getElementById("editRegPhone").value || "").replace(/\D/g, "");
+    const agId = phoneDigits.slice(-10) || regs[selIdx].id;
+    const updated = Object.assign({}, regs[selIdx], {
+      id: agId,
+      name: document.getElementById("editRegName").value.trim(),
+      phone: document.getElementById("editRegPhone").value.trim(),
+      email: document.getElementById("editRegEmail").value.trim(),
+      aadhaar: document.getElementById("editRegAadhaar").value.trim(),
+      pass: document.getElementById("editRegPass").value.trim(),
+      trade: document.getElementById("editRegTrade").value.trim(),
+      status: document.getElementById("editRegStatus").value
+    });
+
+    const agents = loadJson(KEYS.agents, []);
+    const aIdx = agents.findIndex(function (a) { return String(a.id).trim() === String(regs[selIdx].id).trim(); });
+    if (aIdx >= 0) agents[aIdx] = updated; else agents.unshift(updated);
+    saveJson(KEYS.agents, agents);
+
+    const savedRegs = loadJson("re_agent_registrations_v1", []);
+    const rIdx = savedRegs.findIndex(function (a) { return String(a.id).trim() === String(regs[selIdx].id).trim(); });
+    if (rIdx >= 0) savedRegs[rIdx] = updated; else savedRegs.unshift(updated);
+    saveJson("re_agent_registrations_v1", savedRegs);
+    renderAdminAll();
+  }
+
+  const msg = document.getElementById("adminAgFormMsg");
+  msg.textContent = "Registration form compulsory settings aur agent edit save ho gaye.";
+  msg.classList.remove("hidden");
+}
+
+function submitAgentRegistration(e) {
+  e.preventDefault();
+  applyRegFormConfigToModal();
+  const cfg = getRegFormConfig();
+  const phoneDigits = String(document.getElementById("regAgPhone").value || "").replace(/\D/g, "");
+  const agId = phoneDigits.slice(-10) || phoneDigits;
+  const aadhaarVal = String(document.getElementById("regAgAadhaar").value || "").replace(/\D/g, "");
+  if (cfg.aadhaar && aadhaarVal.length !== 12) {
+    alert("12-digit Aadhaar Number compulsory hai.");
+    return;
+  }
+  if (cfg.photo && !regAgPhotoDataUrl) {
+    alert("Small Photo upload karna compulsory hai.");
+    return;
+  }
+  const rec = {
+    id: agId,
+    name: document.getElementById("regAgName").value.trim(),
+    phone: document.getElementById("regAgPhone").value.trim(),
+    email: document.getElementById("regAgEmail").value.trim(),
+    aadhaar: aadhaarVal,
+    pass: document.getElementById("regAgPass").value,
+    trade: document.getElementById("regAgTrade").value.trim() || "AC, Fridge & Appliance Technician",
+    validity: "2027-12-31",
+    photo: regAgPhotoDataUrl || "",
+    status: "Pending"
+  };
+
+  const agents = loadJson(KEYS.agents, []);
+  const idx = agents.findIndex(function (a) { return String(a.id).trim() === agId; });
+  if (idx >= 0) agents[idx] = Object.assign({}, agents[idx], rec); else agents.unshift(rec);
+  saveJson(KEYS.agents, agents);
+
+  const regs = loadJson("re_agent_registrations_v1", []);
+  const rIdx = regs.findIndex(function (a) { return String(a.id).trim() === agId; });
+  if (rIdx >= 0) regs[rIdx] = rec; else regs.unshift(rec);
+  saveJson("re_agent_registrations_v1", regs);
+
+  const msg = document.getElementById("regAgMsg");
+  if (msg) {
+    msg.textContent = "Registration submit ho gaya hai (Agent ID: " + agId + "). Admin approval ke baad login aur ID card auto-fill hoga.";
+    msg.classList.remove("hidden");
+  }
+}
+
+let agentHackTimer = null;
+
+function abortAgentHackLogin() {
+  if (agentHackTimer) {
+    clearInterval(agentHackTimer);
+    agentHackTimer = null;
+  }
+  const overlay = document.getElementById("agentHackFullscreen");
+  if (overlay) overlay.classList.add("hidden");
+  const form = document.getElementById("agentLoginForm");
+  const submitBtn = form ? form.querySelector('button[type="submit"]') : null;
+  if (submitBtn) submitBtn.disabled = false;
+}
+
 function handleAgentLogin(e) {
   e.preventDefault();
   const creds = loadJson(KEYS.agentCreds, { id: "88538086809", pass: "8853086809" });
   const id = document.getElementById("agentLoginId").value.trim();
   const pass = document.getElementById("agentLoginPass").value;
   const err = document.getElementById("agentLoginError");
-  if (id === creds.id && pass === creds.pass) {
-    err.classList.add("hidden");
-    sessionStorage.setItem(KEYS.agentAuth, "1");
-    sessionStorage.setItem(KEYS.agentLoginAt, new Date().toLocaleString("en-IN"));
-    syncAuthViews();
-  } else {
-    err.textContent = "Invalid Agent ID ya Password.";
-    err.classList.remove("hidden");
-  }
+  const overlay = document.getElementById("agentHackFullscreen");
+  const stream = document.getElementById("agentHackStream");
+  const statusEl = document.getElementById("agentHackStatusText");
+  const form = document.getElementById("agentLoginForm");
+  const submitBtn = form ? form.querySelector('button[type="submit"]') : null;
+
+  abortAgentHackLogin();
+  err.classList.add("hidden");
+  if (submitBtn) submitBtn.disabled = true;
+
+  const agentsForBlock = loadJson(KEYS.agents, []);
+  const matchedAg = agentsForBlock.find(function (a) { return String(a.id).trim() === id; });
+  const isBlocked = !!(matchedAg && matchedAg.status === "Blocked");
+  const isValid = (!isBlocked && id === creds.id && pass === creds.pass);
+
+  const hexPool = [
+    "0x7F9A  TLS_HANDSHAKE_INIT  agent=" + (id || "null"),
+    "0x8C21  MEM_SCAN  0x00FF4A -> HASH_MATCH_PROBE",
+    "0x9D44  CIPHER_KEY  AES-256-GCM // BYPASS_QUEUE_OK",
+    "0xAE10  TOKEN_INJECT  SHA256_VERIFY_NODE_01",
+    "0xBF88  PACKET_DUMP  [OK] [OK] [OK] [SYNC]",
+    "0xC412  AUTH_GATE  CHECKING_CREDENTIALS...",
+    "0xD903  SESSION_LOCK  RADHEY_ENTERPRISES_VAULT"
+  ];
+
+  overlay.classList.remove("hidden");
+  stream.textContent = "";
+  statusEl.innerHTML = '<span class="warn">SCANNING &amp; VERIFYING...</span>';
+
+  let ticks = 0;
+  const durationMs = 60000;
+  const intervalMs = 55;
+  const maxTicks = Math.floor(durationMs / intervalMs);
+  const startTime = Date.now();
+  agentHackTimer = setInterval(function () {
+    const line = hexPool[ticks % hexPool.length] + "  #" + Math.floor(100000 + Math.random() * 899999);
+    stream.textContent += line + "\n";
+    if (stream.textContent.length > 5500) {
+      stream.textContent = stream.textContent.slice(-4200);
+    }
+    const elapsed = Date.now() - startTime;
+    const pct = Math.min(100, Math.round((elapsed / durationMs) * 100));
+    const secLeft = Math.max(0, Math.ceil((durationMs - elapsed) / 1000));
+    statusEl.innerHTML = '<span class="warn">SCANNING &amp; VERIFYING... ' + pct + '% (' + secLeft + 's)</span>';
+    ticks++;
+    if (elapsed < durationMs && ticks < maxTicks * 2) return;
+
+    clearInterval(agentHackTimer);
+    agentHackTimer = null;
+    if (submitBtn) submitBtn.disabled = false;
+
+    if (isBlocked) {
+      stream.textContent += "\n[ACCESS DENIED] AGENT ID BLOCKED BY MASTER ADMIN.\n";
+      statusEl.innerHTML = '<span class="err">ACCESS DENIED — BLOCKED</span>';
+      setTimeout(function () {
+        overlay.classList.add("hidden");
+        err.textContent = "Aapki Agent ID Admin dwara Block kar di gayi hai.";
+        err.classList.remove("hidden");
+      }, 900);
+      return;
+    }
+
+    if (isValid) {
+      stream.textContent += "\n[SUCCESS] ID & PASSWORD VERIFIED — OPENING AGENT DASHBOARD...\n";
+      statusEl.innerHTML = '<span class="ok">LOGIN SUCCESSFUL</span>';
+      setTimeout(function () {
+        overlay.classList.add("hidden");
+        sessionStorage.setItem(KEYS.agentAuth, "1");
+        sessionStorage.setItem(KEYS.agentLoginAt, new Date().toLocaleString("en-IN"));
+        syncAuthViews();
+      }, 850);
+    } else {
+      stream.textContent += "\n[FAILED] INVALID AGENT ID OR PASSWORD.\n";
+      statusEl.innerHTML = '<span class="err">VERIFICATION FAILED</span>';
+      setTimeout(function () {
+        overlay.classList.add("hidden");
+        err.textContent = "Invalid Agent ID ya Password.";
+        err.classList.remove("hidden");
+      }, 900);
+    }
+  }, intervalMs);
 }
 
 function logoutAgent() {
@@ -1215,6 +1621,7 @@ function getAllRegisteredAgents() {
       id: id || phone,
       name: rec.name || rec.fullName || rec.agentName || "Agent",
       phone: rec.phone || rec.mobile || rec.whatsapp || phone,
+      aadhaar: rec.aadhaar || rec.aadhar || "",
       pass: rec.pass || rec.password || "8853086809",
       trade: rec.trade || rec.role || rec.service || "AC, Fridge & Appliance Technician",
       validity: rec.validity || "2027-12-31",
@@ -1356,6 +1763,140 @@ function sendAgentApprovalWhatsApp(ag) {
   const digits = String(ag.phone || "").replace(/\D/g, "");
   if (digits) {
     window.open("https://wa.me/91" + digits.slice(-10) + "?text=" + encodeURIComponent(msg), "_blank");
+  }
+}
+
+
+function syncAgentRecordToRegs(ag) {
+  const regs = loadJson("re_agent_registrations_v1", []);
+  const rIdx = regs.findIndex(function (r) { return String(r.id).trim() === String(ag.id).trim(); });
+  if (rIdx >= 0) {
+    regs[rIdx] = Object.assign({}, regs[rIdx], ag);
+    saveJson("re_agent_registrations_v1", regs);
+  }
+}
+
+function toggleBlockAdminAgent(idx) {
+  const agents = loadJson(KEYS.agents, []);
+  const ag = agents[idx];
+  if (!ag) return;
+  ag.status = (ag.status === "Blocked") ? "Approved" : "Blocked";
+  saveJson(KEYS.agents, agents);
+  syncAgentRecordToRegs(ag);
+  if (ag.status === "Blocked" && sessionStorage.getItem(KEYS.agentAuth) === "1") {
+    const agCreds = loadJson(KEYS.agentCreds, { id: "" });
+    if (String(agCreds.id).trim() === String(ag.id).trim()) {
+      sessionStorage.removeItem(KEYS.agentAuth);
+    }
+  }
+  renderAdminAll();
+}
+
+let editProfPhotoDataUrl = "";
+
+function handleEditProfPhotoUpload(input) {
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function (ev) {
+    const img = new Image();
+    img.onload = function () {
+      const canvas = document.createElement("canvas");
+      canvas.width = 120;
+      canvas.height = 120;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, 120, 120);
+      editProfPhotoDataUrl = canvas.toDataURL("image/jpeg", 0.72);
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function toggleAgentProfileEditMode(forceState) {
+  const form = document.getElementById("agentProfileEditForm");
+  if (!form) return;
+  const nextShow = (typeof forceState === "boolean") ? forceState : form.classList.contains("hidden");
+  form.classList.toggle("hidden", !nextShow);
+}
+
+function openAdminAgentProfile(idx) {
+  const agents = loadJson(KEYS.agents, []);
+  const ag = agents[idx];
+  if (!ag) return;
+  const defaultAvatar = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="84" height="84" viewBox="0 0 84 84"><rect width="84" height="84" rx="14" fill="#e2e8f0"/><circle cx="42" cy="31" r="14" fill="#102b46"/><path d="M16 74c2-15 14-23 26-23s24 8 26 23" fill="#102b46"/></svg>');
+  const photoSrc = ag.photo || defaultAvatar;
+  const badgeCls = ag.status === "Blocked" ? "red" : (ag.status === "Approved" ? "" : "gold");
+  const body = document.getElementById("agentProfileBody");
+  if (!body) return;
+  body.innerHTML =
+    "<div style='display:flex;gap:14px;align-items:center;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px;'>" +
+      "<img src='" + photoSrc + "' alt='Agent Photo' style='width:76px;height:76px;border-radius:14px;object-fit:cover;border:2px solid var(--navy);flex-shrink:0;' />" +
+      "<div>" +
+        "<div style='font-size:17px;font-weight:800;color:var(--navy);'>" + (ag.name || "-") + " <span class='badge " + badgeCls + "'>" + (ag.status || "Pending") + "</span></div>" +
+        "<div><b>Agent ID:</b> " + (ag.id || "-") + "</div>" +
+        "<div><b>Mobile:</b> " + (ag.phone || "-") + "</div>" +
+        "<div><b>Email:</b> " + (ag.email || "-") + "</div>" +
+        "<div><b>Aadhaar:</b> " + (ag.aadhaar || "-") + "</div>" +
+        "<div><b>Trade:</b> " + (ag.trade || "-") + "</div>" +
+        "<div><b>Validity:</b> " + (ag.validity || "2027-12-31") + "</div>" +
+      "</div>" +
+    "</div>";
+
+  editProfPhotoDataUrl = ag.photo || "";
+  document.getElementById("editProfIdx").value = String(idx);
+  document.getElementById("editProfName").value = ag.name || "";
+  document.getElementById("editProfPhone").value = ag.phone || "";
+  document.getElementById("editProfEmail").value = ag.email || "";
+  document.getElementById("editProfAadhaar").value = ag.aadhaar || "";
+  document.getElementById("editProfTrade").value = ag.trade || "AC, Fridge & Appliance Technician";
+  document.getElementById("editProfValidity").value = ag.validity || "2027-12-31";
+  document.getElementById("editProfStatus").value = ag.status || "Pending";
+  document.getElementById("editProfMsg").classList.add("hidden");
+  toggleAgentProfileEditMode(false);
+  openModal("agentProfileModal");
+}
+
+function saveEditedAgentProfile(e) {
+  e.preventDefault();
+  const idx = Number(document.getElementById("editProfIdx").value);
+  const agents = loadJson(KEYS.agents, []);
+  const ag = agents[idx];
+  if (!ag) return;
+
+  const updated = Object.assign({}, ag, {
+    name: document.getElementById("editProfName").value.trim(),
+    phone: document.getElementById("editProfPhone").value.trim(),
+    email: document.getElementById("editProfEmail").value.trim(),
+    aadhaar: document.getElementById("editProfAadhaar").value.trim(),
+    trade: document.getElementById("editProfTrade").value.trim(),
+    validity: document.getElementById("editProfValidity").value.trim() || "2027-12-31",
+    status: document.getElementById("editProfStatus").value,
+    photo: editProfPhotoDataUrl || ag.photo || ""
+  });
+
+  agents[idx] = updated;
+  saveJson(KEYS.agents, agents);
+  syncAgentRecordToRegs(updated);
+
+  const regs = loadJson("re_agent_registrations_v1", []);
+  const rIdx = regs.findIndex(function (r) { return String(r.id).trim() === String(ag.id).trim(); });
+  if (rIdx < 0) regs.unshift(updated);
+  saveJson("re_agent_registrations_v1", regs);
+
+  if (updated.status === "Blocked" && sessionStorage.getItem(KEYS.agentAuth) === "1") {
+    const agCreds = loadJson(KEYS.agentCreds, { id: "" });
+    if (String(agCreds.id).trim() === String(updated.id).trim()) {
+      sessionStorage.removeItem(KEYS.agentAuth);
+    }
+  }
+
+  renderAdminAll();
+  openAdminAgentProfile(idx);
+  const msg = document.getElementById("editProfMsg");
+  if (msg) {
+    msg.textContent = "Agent profile update ho gaya.";
+    msg.classList.remove("hidden");
   }
 }
 
@@ -1519,12 +2060,21 @@ function renderAdminAll() {
   });
   document.getElementById("adminAgentsBoard").innerHTML = filtAgents.length === 0
     ? "<p class='muted small'>Koi agent nahi mila.</p>"
-    : filtAgents.map(function (a, i) {
-        return "<div class='list-item'><div><b>" + a.name + "</b> (" + a.id + ") <span class='badge'>" + (a.status || "Pending") + "</span>" +
-          "<div class='small muted'>Phone: " + a.phone + " | " + (a.trade || "") + "</div></div>" +
+    : filtAgents.map(function (a) {
+        const realIdx = agents.findIndex(function (x) { return String(x.id).trim() === String(a.id).trim(); });
+        const idx = realIdx >= 0 ? realIdx : 0;
+        const isBlocked = a.status === "Blocked";
+        const badgeCls = isBlocked ? "red" : (a.status === "Approved" ? "" : "gold");
+        const blockBtn = isBlocked
+          ? "<button type='button' class='btn green' onclick='toggleBlockAdminAgent(" + idx + ")'>Unblock ID</button>"
+          : "<button type='button' class='btn secondary' onclick='toggleBlockAdminAgent(" + idx + ")'>ID Block</button>";
+        return "<div class='list-item'><div><b>" + a.name + "</b> (" + a.id + ") <span class='badge " + badgeCls + "'>" + (a.status || "Pending") + "</span>" +
+          "<div class='small muted'>Phone: " + a.phone + " | Email: " + (a.email || "-") + " | " + (a.trade || "") + "</div></div>" +
           "<div style='display:flex;gap:6px;flex-wrap:wrap;'>" +
-          "<button type='button' class='btn wa' onclick='approveAdminAgent(" + i + ")'>Approve &amp; WhatsApp</button>" +
-          "<button type='button' class='btn red' onclick='deleteAdminAgent(" + i + ")'>Delete Agent</button>" +
+          "<button type='button' class='btn blue' onclick='openAdminAgentProfile(" + idx + ")'>Agent Profile</button>" +
+          "<button type='button' class='btn wa' onclick='approveAdminAgent(" + idx + ")'>Approve &amp; WhatsApp</button>" +
+          blockBtn +
+          "<button type='button' class='btn red' onclick='deleteAdminAgent(" + idx + ")'>Delete Agent</button>" +
           "</div></div>";
       }).join("");
 
