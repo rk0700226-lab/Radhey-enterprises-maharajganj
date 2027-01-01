@@ -1875,7 +1875,7 @@ function buildIdCardHtml(ag) {
     "<div style='display:inline-block;margin-top:6px;background:#ffb52e;color:#102b46;padding:2px 10px;border-radius:12px;font-size:11px;font-weight:800;'>AGENT ID CARD</div>" +
     "</div>" +
     "<div style='display:flex;gap:12px;align-items:center;'>" +
-      "<img src='' + photoSrc + '' alt='Agent Passport Photo' style='width:74px;height:94px;object-fit:cover;object-position:top center;border-radius:6px;border:2px solid #102b46;flex-shrink:0;background:#e2e8f0;' />" +
+      "<img src='" + photoSrc + "' alt='Agent Passport Photo' style='width:74px;height:94px;object-fit:cover;object-position:top center;border-radius:6px;border:2px solid #102b46;flex-shrink:0;background:#e2e8f0;' />" +
       "<div style='font-size:13px;line-height:1.7;min-width:0;word-break:break-word;'>" +
         "<div><b>Agent ID:</b> " + (ag.id || "-") + "</div>" +
         "<div><b>Name:</b> " + (ag.name || "-") + "</div>" +
@@ -1907,11 +1907,14 @@ function downloadAgentIdCardFile(ag) {
 }
 
 function buildAgentIdCardLink(ag) {
+  const rawPhoto = String(ag.photo || "");
+  const safePhoto = rawPhoto.length < 6500 ? rawPhoto : "";
   const payload = btoa(unescape(encodeURIComponent(JSON.stringify({
     id: ag.id,
     name: ag.name,
     email: ag.email || "",
-    photo: ag.photo || ""
+    phone: ag.phone || "",
+    photo: safePhoto
   }))));
   const baseUrl = "https://rk0700226-lab.github.io/Radhey-enterprises-maharajganj/staff.html";
   return baseUrl + "?idcard=" + encodeURIComponent(payload);
@@ -2047,9 +2050,9 @@ function openPendingAgentIdCardsModal() {
       const cardLink = buildAgentIdCardLink(ag);
       return "<div class='card' style='margin-bottom:14px;border:1px solid #cbd5e1;'>" +
         buildIdCardHtml(ag) +
-        "<div style='margin-top:10px;font-size:12px;word-break:break-all;'><b>WhatsApp No.:</b> " + (ag.phone || "-") + " | <b>ID Card Link:</b> <a href='" + cardLink + "' target='_blank'>" + cardLink + "</a></div>" +
+        "<div style='margin-top:8px;font-size:12px;color:#475569;'><b>WhatsApp No.:</b> " + (ag.phone || "-") + "</div>" +
         "<div class='actions-row'>" +
-          "<button type='button' class='btn wa' onclick='sharePendingAgentIdCardByIndex(" + i + ")'>Share</button>" +
+          "<button type='button' class='btn wa' onclick='sharePendingAgentIdCardByIndex(" + i + ")'>Share ID Card Link</button>" +
         "</div>" +
       "</div>";
     }).join("");
@@ -2147,10 +2150,8 @@ function createAgentIdCard(e) {
   const cardLink = buildAgentIdCardLink(ag);
   const cardBox = document.getElementById("agentIdCardBox");
   cardBox.innerHTML = buildIdCardHtml(ag) +
-    "<div style='margin-top:10px;font-size:12px;word-break:break-all;'><b>ID Card Link:</b> <a href='" + cardLink + "' target='_blank'>" + cardLink + "</a></div>" +
     "<div class='actions-row'>" +
-      "<button type='button' class='btn secondary' onclick='window.print()'>Print / Save PDF</button>" +
-      "<button type='button' class='btn wa' onclick='shareIdCardOnWhatsApp(" + JSON.stringify(ag) + ")'>Send on WhatsApp</button>" +
+      "<button type='button' class='btn wa' onclick='shareIdCardOnWhatsApp(" + JSON.stringify(ag) + ")'>Share ID Card Link</button>" +
     "</div>";
   cardBox.classList.remove("hidden");
 
@@ -2212,6 +2213,14 @@ function checkPublicIdCardLink() {
     const token = params.get("idcard");
     if (!token) return;
     const data = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(token)))));
+    if (!data.photo) {
+      const pool = getAllRegisteredAgents();
+      const hit = pool.find(function (a) {
+        return (data.id && String(a.id).trim() === String(data.id).trim()) ||
+               (data.phone && String(a.phone || "").replace(/\D/g, "").slice(-10) === String(data.phone || "").replace(/\D/g, "").slice(-10));
+      });
+      if (hit && hit.photo) data.photo = hit.photo;
+    }
     document.getElementById("publicIdCardContent").innerHTML = buildIdCardHtml(data);
     openModal("publicIdCardView");
     downloadAgentIdCardFile(data);
