@@ -36,7 +36,8 @@
       flex-wrap: wrap;
       position: sticky;
       top: 0;
-      z-index: 100;
+      z-index: 200;
+      pointer-events: auto;
     }
     .brand { font-size: 22px; font-weight: 800; }
     .brand span { color: var(--gold); }
@@ -287,6 +288,9 @@
     header.authed-compact .mode-switch,
     header.authed-compact nav{display:none!important;}
     header.authed-compact{padding:10px 5%;}
+
+    .top-live-clock{font-size:12px;font-weight:700;color:#fff;background:rgba(255,255,255,0.14);border:1px solid rgba(255,255,255,0.22);padding:5px 10px;border-radius:20px;white-space:nowrap;letter-spacing:0.2px;}
+    header.authed-compact .top-live-clock{font-size:11.5px;padding:4px 9px;}
   </style>
 </head>
 <body>
@@ -305,6 +309,7 @@
 <header>
   <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
     <div class="brand">Radhey <span>Enterprises</span></div>
+    <span id="topLiveClock" class="top-live-clock">--</span>
     <span class="db-badge">Portal Ready</span>
   </div>
 
@@ -493,6 +498,7 @@
           <button type="button" class="btn blue" onclick="openBillModal()">Bill / Invoice (PDF)</button>
           <button type="button" class="btn green" onclick="exportMasterBackupJson()">Backup JSON</button>
           <button type="button" class="btn" onclick="openAdminAgentFormModal()">Agent Form</button>
+          <button type="button" class="btn red" id="btnAdminNotifications" onclick="openAdminNotificationsModal()">Notifications (<span id="adminNotifBadge">0</span>)</button>
         </div>
       </div>
 
@@ -500,7 +506,7 @@
         <div class="stat-box" onclick="switchAdminTab('agents');scrollToBoard();" style="cursor:pointer;">
           <small>Total Agents</small>
           <strong id="adminCountAgents">0</strong>
-          <span class="sub">Approved &amp; pending</span>
+          <span class="sub">Approved agents only</span>
         </div>
         <div class="stat-box green" onclick="switchAdminTab('customers');scrollToBoard();" style="cursor:pointer;">
           <small>Total Customers</small>
@@ -556,28 +562,66 @@
       </div>
 
       <div class="card" id="adminBoardsCard">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-          <h3 style="margin:0;">Master Control Boards</h3>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="btn" onclick="openAssignBookingModal()">+ Assign Booking</button>
-            <button type="button" class="btn secondary" onclick="openAddCustomerModal()">+ Add Customer</button>
-            <button type="button" class="btn secondary" onclick="resetDefaultAgentCreds()">Reset Agent Login</button>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+          <div>
+            <h3 style="margin:0;">Master Control Boards</h3>
+            <div class="small muted" id="adminBoardSyncStatus">Storage: Local + Server Sync (when Firebase URL configured)</div>
           </div>
         </div>
-        <div class="subtabs">
-          <button type="button" class="subtab-btn active" id="admTabAgents" onclick="switchAdminTab('agents')">Agents</button>
-                    <button type="button" class="subtab-btn" id="admTabCustomers" onclick="switchAdminTab('customers')">Customers</button>
-          <button type="button" class="subtab-btn" id="admTabBookings" onclick="switchAdminTab('bookings')">Bookings</button>
-          <button type="button" class="subtab-btn" id="admTabComplains" onclick="switchAdminTab('complains')">Complains</button>
-          <button type="button" class="subtab-btn" id="admTabBills" onclick="switchAdminTab('bills')">Bills / Edit Bill</button>
+
+        <!-- Two Main Boards: Customer Board & Agent Board -->
+        <div class="wallet-grid" style="margin-bottom:14px;">
+          <div class="stat-box green" id="mainBoardCustomerCard" onclick="openAdminMainBoard('customer')" style="cursor:pointer;">
+            <small>MAIN BOARD 1</small>
+            <strong style="font-size:20px;">Customer Board</strong>
+            <span class="sub">Click: Customers, Bookings, Complains, Bills &amp; Add Customer</span>
+          </div>
+          <div class="stat-box" id="mainBoardAgentCard" onclick="openAdminMainBoard('agent')" style="cursor:pointer;">
+            <small>MAIN BOARD 2</small>
+            <strong style="font-size:20px;">Agent Board</strong>
+            <span class="sub">Click: Agents, New Reg, ID Card, Agent Form &amp; Reset Login</span>
+          </div>
         </div>
 
-        <div id="adminAgentsBoard"></div>
-        <div id="adminNewRegBoard" class="hidden"></div>
-        <div id="adminCustomersBoard" class="hidden"></div>
-        <div id="adminBookingsBoard" class="hidden"></div>
-        <div id="adminComplainsBoard" class="hidden"></div>
-        <div id="adminBillsBoard" class="hidden"></div>
+        <!-- Customer Board Panel (all customer buttons & options) -->
+        <div id="adminCustomerMainPanel" style="border:1px solid #cbd5e1;border-radius:12px;padding:14px;background:#f8fafc;margin-bottom:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <h3 style="margin:0;color:#166534;">Customer Board — All Options</h3>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn green" onclick="openAddCustomerModal()">+ Add Customer</button>
+              <button type="button" class="btn" onclick="openAssignBookingModal()">+ Assign Booking</button>
+              <button type="button" class="btn blue" onclick="openBillModal()">+ Create Bill / Invoice</button>
+            </div>
+          </div>
+          <div class="subtabs">
+            <button type="button" class="subtab-btn active" id="admTabCustomers" onclick="switchAdminTab('customers')">Customers</button>
+            <button type="button" class="subtab-btn" id="admTabBookings" onclick="switchAdminTab('bookings')">Bookings</button>
+            <button type="button" class="subtab-btn" id="admTabComplains" onclick="switchAdminTab('complains')">Complains</button>
+            <button type="button" class="subtab-btn" id="admTabBills" onclick="switchAdminTab('bills')">Bills / Edit Bill</button>
+          </div>
+          <div id="adminCustomersBoard"></div>
+          <div id="adminBookingsBoard" class="hidden"></div>
+          <div id="adminComplainsBoard" class="hidden"></div>
+          <div id="adminBillsBoard" class="hidden"></div>
+        </div>
+
+        <!-- Agent Board Panel (all agent buttons & options) -->
+        <div id="adminAgentMainPanel" class="hidden" style="border:1px solid #cbd5e1;border-radius:12px;padding:14px;background:#f8fafc;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <h3 style="margin:0;color:#102b46;">Agent Board — All Options</h3>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn purple" onclick="openCreateAgentIdModal()">Create Agent ID Card</button>
+              <button type="button" class="btn" onclick="openAdminAgentFormModal()">Agent Form Config</button>
+              <button type="button" class="btn secondary" onclick="resetDefaultAgentCreds()">Reset Agent Login</button>
+            </div>
+          </div>
+          <div class="subtabs">
+            <button type="button" class="subtab-btn active" id="admTabAgents" onclick="switchAdminTab('agents')">Approved Agents</button>
+            <button type="button" class="subtab-btn" id="admTabNewReg" onclick="switchAdminTab('newreg')">Pending Registrations</button>
+          </div>
+          <div id="adminAgentsBoard"></div>
+          <div id="adminNewRegBoard" class="hidden"></div>
+        </div>
       </div>
 
       <div class="card" id="adminPaymentControlSection">
@@ -875,6 +919,21 @@
   </div>
 </div>
 
+
+<!-- Admin Panel: Notifications Modal (15+ Days Inactive Agent IDs) -->
+<div id="adminNotificationsModal" class="modal-backdrop">
+  <div class="modal-card" style="max-width:600px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+      <h3 style="margin:0;">Notifications — 15+ Days Inactive Agent IDs</h3>
+      <button type="button" class="btn secondary" onclick="closeModal('adminNotificationsModal')">Close</button>
+    </div>
+    <div class="small muted" style="margin-bottom:10px;">
+      Jo Agent ID pichhle 15 din ya usse zyada se active (login/approved) nahi hui hai, wo yahan show hogi.
+    </div>
+    <div id="adminNotificationsBody"></div>
+  </div>
+</div>
+
 <!-- A4 Bill / Invoice Modal -->
 <div id="billModal" class="modal-backdrop">
   <div class="modal-card" style="max-width:840px;">
@@ -941,6 +1000,78 @@ function loadJson(key, fallback) {
 }
 function saveJson(key, val) { setStore(key, JSON.stringify(val)); }
 
+
+const SERVER_SYNC = {
+  dbUrl: (window.RADHEY_FIREBASE_DB_URL || localStorage.getItem("re_firebase_db_url_v1") || "").replace(/\/+$/, ""),
+  rootPath: "radhey-enterprises-maharajganj"
+};
+
+function isServerSyncEnabled() {
+  return !!(SERVER_SYNC.dbUrl && /^https?:\/\//i.test(SERVER_SYNC.dbUrl));
+}
+
+function serverCollectionUrl(collectionName, docKey) {
+  const base = SERVER_SYNC.dbUrl + "/" + SERVER_SYNC.rootPath + "/" + collectionName;
+  return docKey ? (base + "/" + encodeURIComponent(String(docKey)) + ".json") : (base + ".json");
+}
+
+function serverPutCollection(collectionName, items) {
+  if (!isServerSyncEnabled()) return Promise.resolve(false);
+  return fetch(serverCollectionUrl(collectionName), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(items)
+  }).then(function (r) { return r.ok; }).catch(function () { return false; });
+}
+
+function serverDeleteRecord(collectionName, recordId, fallbackList) {
+  if (!isServerSyncEnabled()) return Promise.resolve(false);
+  const delReq = recordId
+    ? fetch(serverCollectionUrl(collectionName, recordId), { method: "DELETE" }).catch(function () { return null; })
+    : Promise.resolve(null);
+  return delReq.then(function () {
+    return serverPutCollection(collectionName, fallbackList);
+  }).catch(function () { return false; });
+}
+
+function serverFetchCollection(collectionName) {
+  if (!isServerSyncEnabled()) return Promise.resolve(null);
+  return fetch(serverCollectionUrl(collectionName))
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (data) {
+      if (!data) return null;
+      if (Array.isArray(data)) return data;
+      if (typeof data === "object") {
+        return Object.keys(data).map(function (k) { return data[k]; }).filter(Boolean);
+      }
+      return null;
+    })
+    .catch(function () { return null; });
+}
+
+function syncAdminBoardsFromServer() {
+  if (!isServerSyncEnabled()) return;
+  Promise.all([
+    serverFetchCollection("agents"),
+    serverFetchCollection("customers"),
+    serverFetchCollection("bookings"),
+    serverFetchCollection("complains"),
+    serverFetchCollection("bills"),
+    serverFetchCollection("registrations")
+  ]).then(function (res) {
+    let changed = false;
+    if (Array.isArray(res[0])) { saveJson(KEYS.agents, res[0]); changed = true; }
+    if (Array.isArray(res[1])) { saveJson(KEYS.customers, res[1]); changed = true; }
+    if (Array.isArray(res[2])) { saveJson(KEYS.bookings, res[2]); changed = true; }
+    if (Array.isArray(res[3])) { saveJson(KEYS.complains, res[3]); changed = true; }
+    if (Array.isArray(res[4])) { saveJson(KEYS.bills, res[4]); changed = true; }
+    if (Array.isArray(res[5])) { saveJson("re_agent_registrations_v1", res[5]); changed = true; }
+    if (changed && sessionStorage.getItem(KEYS.adminAuth) === "1") {
+      renderAdminAll();
+    }
+  });
+}
+
 function initDefaults() {
   if (!localStorage.getItem(KEYS.adminCreds)) {
     saveJson(KEYS.adminCreds, { id: "9956892916", pass: "9956892916" });
@@ -971,13 +1102,21 @@ function initDefaults() {
 let currentMode = "agent";
 
 function switchMode(mode) {
-  currentMode = mode;
-  const isAgent = mode === "agent";
-  document.getElementById("btnAgentMode").classList.toggle("active", isAgent);
-  document.getElementById("btnAdminMode").classList.toggle("active", !isAgent);
-  document.getElementById("agentSection").classList.toggle("hidden", !isAgent);
-  document.getElementById("adminSection").classList.toggle("hidden", isAgent);
-  syncAuthViews();
+  try {
+    currentMode = (mode === "admin") ? "admin" : "agent";
+    const isAgent = currentMode === "agent";
+    const bAg = document.getElementById("btnAgentMode");
+    const bAd = document.getElementById("btnAdminMode");
+    const sAg = document.getElementById("agentSection");
+    const sAd = document.getElementById("adminSection");
+    if (bAg) bAg.classList.toggle("active", isAgent);
+    if (bAd) bAd.classList.toggle("active", !isAgent);
+    if (sAg) sAg.classList.toggle("hidden", !isAgent);
+    if (sAd) sAd.classList.toggle("hidden", isAgent);
+    syncAuthViews();
+  } catch (err) {
+    console.error("switchMode error:", err);
+  }
 }
 
 function updateCompactHeaderOnScroll() {
@@ -992,21 +1131,32 @@ function updateCompactHeaderOnScroll() {
 }
 
 function syncAuthViews() {
-  const isAgent = currentMode === "agent";
-  const agAuthed = sessionStorage.getItem(KEYS.agentAuth) === "1";
-  const adAuthed = sessionStorage.getItem(KEYS.adminAuth) === "1";
+  try {
+    const isAgent = currentMode === "agent";
+    const agAuthed = sessionStorage.getItem(KEYS.agentAuth) === "1";
+    const adAuthed = sessionStorage.getItem(KEYS.adminAuth) === "1";
 
-  document.getElementById("agentNav").classList.toggle("hidden", !(isAgent && agAuthed));
-  document.getElementById("adminNav").classList.toggle("hidden", !(!isAgent && adAuthed));
+    const agNav = document.getElementById("agentNav");
+    const adNav = document.getElementById("adminNav");
+    const agLogin = document.getElementById("agentLoginCard");
+    const agDash = document.getElementById("agentDashboard");
+    const adLogin = document.getElementById("adminLoginCard");
+    const adDash = document.getElementById("adminDashboard");
 
-  document.getElementById("agentLoginCard").classList.toggle("hidden", agAuthed);
-  document.getElementById("agentDashboard").classList.toggle("hidden", !agAuthed);
-  if (agAuthed) renderAgentAll();
+    if (agNav) agNav.classList.toggle("hidden", !(isAgent && agAuthed));
+    if (adNav) adNav.classList.toggle("hidden", !(!isAgent && adAuthed));
 
-  document.getElementById("adminLoginCard").classList.toggle("hidden", adAuthed);
-  document.getElementById("adminDashboard").classList.toggle("hidden", !adAuthed);
-  if (adAuthed) renderAdminAll();
-  updateCompactHeaderOnScroll();
+    if (agLogin) agLogin.classList.toggle("hidden", agAuthed);
+    if (agDash) agDash.classList.toggle("hidden", !agAuthed);
+    if (agAuthed) renderAgentAll();
+
+    if (adLogin) adLogin.classList.toggle("hidden", adAuthed);
+    if (adDash) adDash.classList.toggle("hidden", !adAuthed);
+    if (adAuthed) { renderAdminAll(); syncAdminBoardsFromServer(); }
+    updateCompactHeaderOnScroll();
+  } catch (err) {
+    console.error("syncAuthViews error:", err);
+  }
 }
 
 
@@ -1197,6 +1347,8 @@ function submitAgentRegistration(e) {
     trade: document.getElementById("regAgTrade").value.trim() || "AC, Fridge & Appliance Technician",
     validity: "2027-12-31",
     photo: regAgPhotoDataUrl || "",
+    createdAt: Date.now(),
+    lastActiveAt: Date.now(),
     status: "Pending"
   };
 
@@ -1317,6 +1469,14 @@ function handleAgentLogin(e) {
         overlay.classList.add("hidden");
         sessionStorage.setItem(KEYS.agentAuth, "1");
         sessionStorage.setItem(KEYS.agentLoginAt, new Date().toLocaleString("en-IN"));
+        const _agNow = Date.now();
+        const _allAg = loadJson(KEYS.agents, []);
+        const _mIdx = _allAg.findIndex(function (a) { return String(a.id).trim() === id; });
+        if (_mIdx >= 0) {
+          _allAg[_mIdx].lastActiveAt = _agNow;
+          saveJson(KEYS.agents, _allAg);
+          syncAgentRecordToRegs(_allAg[_mIdx]);
+        }
         syncAuthViews();
       }, 850);
     } else {
@@ -1556,9 +1716,30 @@ function renderAgentAll() {
       }).join("");
 }
 
+function openAdminMainBoard(board) {
+  const isCust = board === "customer";
+  const custPanel = document.getElementById("adminCustomerMainPanel");
+  const agPanel = document.getElementById("adminAgentMainPanel");
+  if (custPanel) custPanel.classList.toggle("hidden", !isCust);
+  if (agPanel) agPanel.classList.toggle("hidden", isCust);
+  if (isCust) {
+    switchAdminTab("customers");
+  } else {
+    switchAdminTab("agents");
+  }
+  scrollToBoard();
+}
+
 function switchAdminTab(tab) {
+  const isAgentTab = (tab === "agents" || tab === "newreg");
+  const custPanel = document.getElementById("adminCustomerMainPanel");
+  const agPanel = document.getElementById("adminAgentMainPanel");
+  if (custPanel) custPanel.classList.toggle("hidden", isAgentTab);
+  if (agPanel) agPanel.classList.toggle("hidden", !isAgentTab);
+
   const mapIds = {
     agents: "admTabAgents",
+    newreg: "admTabNewReg",
     customers: "admTabCustomers",
     bookings: "admTabBookings",
     complains: "admTabComplains",
@@ -1576,6 +1757,7 @@ function switchAdminTab(tab) {
   document.getElementById("adminComplainsBoard").classList.toggle("hidden", tab !== "complains");
   const billsBoard = document.getElementById("adminBillsBoard");
   if (billsBoard) billsBoard.classList.toggle("hidden", tab !== "bills");
+  if (sessionStorage.getItem(KEYS.adminAuth) === "1") renderAdminAll();
 }
 
 let currentAgPhotoDataUrl = "";
@@ -1957,7 +2139,7 @@ function saveEditedAgentProfile(e) {
 
   const regs = loadJson("re_agent_registrations_v1", []);
   const rIdx = regs.findIndex(function (r) { return String(r.id).trim() === String(ag.id).trim(); });
-  if (rIdx < 0) regs.unshift(updated);
+  if (rIdx >= 0) regs[rIdx] = updated; else regs.unshift(updated);
   saveJson("re_agent_registrations_v1", regs);
 
   if (updated.status === "Blocked" && sessionStorage.getItem(KEYS.agentAuth) === "1") {
@@ -2019,15 +2201,40 @@ function approveAdminAgent(idx) {
 
 function deleteAdminAgent(idx) {
   const agents = loadJson(KEYS.agents, []);
+  const target = agents[idx];
+  if (!target) return;
+  if (!confirm("Kya aap Agent ID (" + (target.id || "-") + " - " + (target.name || "") + ") ko permanent delete karna chahte hain?")) return;
   agents.splice(idx, 1);
   saveJson(KEYS.agents, agents);
+  const regs = loadJson("re_agent_registrations_v1", []).filter(function (r) {
+    return String(r.id || "").trim() !== String(target.id || "").trim();
+  });
+  saveJson("re_agent_registrations_v1", regs);
+  serverDeleteRecord("agents", target.id, agents);
+  serverPutCollection("registrations", regs);
+  renderAdminAll();
+}
+
+
+function deleteAdminComplain(idx) {
+  const complains = loadJson(KEYS.complains, []);
+  const target = complains[idx];
+  if (!target) return;
+  if (!confirm("Kya aap is complain ko delete karna chahte hain?")) return;
+  complains.splice(idx, 1);
+  saveJson(KEYS.complains, complains);
+  serverDeleteRecord("complains", target.id || String(idx), complains);
   renderAdminAll();
 }
 
 function deleteAdminCustomer(idx) {
   const customers = loadJson(KEYS.customers, []);
+  const target = customers[idx];
+  if (!target) return;
+  if (!confirm("Kya aap Customer (" + (target.name || "-") + " - " + (target.phone || "") + ") ko delete karna chahte hain?")) return;
   customers.splice(idx, 1);
   saveJson(KEYS.customers, customers);
+  serverDeleteRecord("customers", target.phone || target.name, customers);
   renderAdminAll();
 }
 
@@ -2081,13 +2288,18 @@ function saveMasterBooking(e) {
     review: ""
   });
   saveJson(KEYS.bookings, bookings);
+  serverPutCollection("bookings", bookings);
   closeModal("assignBookingModal");
   renderAdminAll();
 }
 function deleteAdminBooking(idx) {
   const bookings = loadJson(KEYS.bookings, []);
+  const target = bookings[idx];
+  if (!target) return;
+  if (!confirm("Kya aap Booking (" + (target.id || "-") + ") ko delete karna chahte hain?")) return;
   bookings.splice(idx, 1);
   saveJson(KEYS.bookings, bookings);
+  serverDeleteRecord("bookings", target.id, bookings);
   renderAdminAll();
 }
 function openAddCustomerModal() {
@@ -2102,6 +2314,7 @@ function saveMasterCustomer(e) {
     address: document.getElementById("mcAddress").value.trim()
   });
   saveJson(KEYS.customers, customers);
+  serverPutCollection("customers", customers);
   closeModal("addCustomerModal");
   renderAdminAll();
 }
@@ -2129,8 +2342,75 @@ function exportMasterBackupJson() {
   URL.revokeObjectURL(url);
 }
 
+
+const INACTIVE_DAYS_THRESHOLD = 15;
+
+function getInactiveAgentsList() {
+  const agents = loadJson(KEYS.agents, []);
+  const regs = loadJson("re_agent_registrations_v1", []);
+  const now = Date.now();
+  const thresholdMs = INACTIVE_DAYS_THRESHOLD * 24 * 60 * 60 * 1000;
+  const results = [];
+  const seen = new Set();
+
+  function checkRec(rec, source) {
+    if (!rec || !rec.id) return;
+    const key = String(rec.id).trim().toUpperCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    const refTs = Number(rec.lastActiveAt || rec.createdAt || 0);
+    const isOldInactive = refTs > 0 ? ((now - refTs) >= thresholdMs) : (rec.status !== "Approved");
+    const daysInactive = refTs > 0 ? Math.floor((now - refTs) / (24 * 60 * 60 * 1000)) : INACTIVE_DAYS_THRESHOLD;
+    if (isOldInactive || rec.status === "Pending" || rec.status === "Blocked") {
+      if (daysInactive >= INACTIVE_DAYS_THRESHOLD || refTs === 0) {
+        results.push({
+          id: rec.id,
+          name: rec.name || "Agent",
+          phone: rec.phone || "-",
+          status: rec.status || "Pending",
+          daysInactive: daysInactive,
+          source: source
+        });
+      }
+    }
+  }
+
+  agents.forEach(function (a) { checkRec(a, "agents"); });
+  regs.forEach(function (r) { checkRec(r, "regs"); });
+  return results;
+}
+
+function updateAdminNotificationBadge() {
+  const badge = document.getElementById("adminNotifBadge");
+  if (!badge) return;
+  const list = getInactiveAgentsList();
+  badge.textContent = String(list.length);
+}
+
+function openAdminNotificationsModal() {
+  const body = document.getElementById("adminNotificationsBody");
+  const agents = loadJson(KEYS.agents, []);
+  const list = getInactiveAgentsList();
+  updateAdminNotificationBadge();
+  if (!body) return;
+  body.innerHTML = list.length === 0
+    ? "<p class='muted small'>Abhi koi bhi Agent ID 15+ din se inactive nahi hai.</p>"
+    : list.map(function (item) {
+        const agIdx = agents.findIndex(function (a) { return String(a.id).trim() === String(item.id).trim(); });
+        const badgeCls = item.status === "Blocked" ? "red" : "gold";
+        return "<div class='list-item'><div>" +
+          "<b>Agent ID: " + item.id + "</b> — " + item.name + " <span class='badge " + badgeCls + "'>" + item.status + "</span>" +
+          "<div class='small muted'>Phone: " + item.phone + " | Inactive: <b>" + item.daysInactive + "+ days</b></div>" +
+          "</div><div style='display:flex;gap:6px;flex-wrap:wrap;'>" +
+          (agIdx >= 0 ? "<button type='button' class='btn blue' onclick='closeModal(\"adminNotificationsModal\");openAdminAgentProfile(" + agIdx + ")'>View Profile</button>" : "") +
+          "</div></div>";
+      }).join("");
+  openModal("adminNotificationsModal");
+}
+
 function renderAdminAll() {
-  const q = (document.getElementById("adminSearchInput").value || "").trim().toLowerCase();
+  const searchEl = document.getElementById("adminSearchInput");
+  const q = (searchEl ? searchEl.value : "").trim().toLowerCase();
   const agents = loadJson(KEYS.agents, []);
   const customers = loadJson(KEYS.customers, []);
   const bookings = loadJson(KEYS.bookings, []);
@@ -2138,6 +2418,8 @@ function renderAdminAll() {
   const creds = loadJson(KEYS.adminCreds, { id: "9956892916", pass: "9956892916" });
 
   document.getElementById("adminSessionMeta").textContent = "Login: " + (sessionStorage.getItem(KEYS.adminLoginAt) || "");
+  const syncEl = document.getElementById("adminBoardSyncStatus");
+  if (syncEl) syncEl.textContent = isServerSyncEnabled() ? ("Server Sync ON: " + SERVER_SYNC.dbUrl) : "Local Storage Mode (Firebase URL set karne par server delete/sync active hoga)";
   document.getElementById("newAdminIdInput").value = creds.id;
   document.getElementById("newAdminPassInput").value = creds.pass;
   document.getElementById("adminSharePercent").value = localStorage.getItem(KEYS.sharePct) || "70";
@@ -2152,7 +2434,11 @@ function renderAdminAll() {
   const masterShareTotal = Math.max(0, rev - agentPayoutTotal);
   const billsList = getBillsList();
 
-  document.getElementById("adminCountAgents").textContent = agents.length;
+  const regList = loadJson("re_agent_registrations_v1", []);
+  const pendingRegs = regList.filter(function (r) { return r.status !== "Approved"; });
+  const approvedAgents = agents.filter(function (a) { return a.status === "Approved" || a.status === "Blocked"; });
+
+  document.getElementById("adminCountAgents").textContent = approvedAgents.length;
   document.getElementById("adminCountCustomers").textContent = customers.length;
   document.getElementById("adminCountPending").textContent = pending.length;
   document.getElementById("adminCountDone").textContent = done.length;
@@ -2164,36 +2450,29 @@ function renderAdminAll() {
   document.getElementById("adminCountBills").textContent = billsList.length;
   const newRegCountCard = document.getElementById("adminCountNewReg");
   if (newRegCountCard) newRegCountCard.textContent = String(pendingRegs.length);
+  updateAdminNotificationBadge();
 
-  const filtAgents = agents.filter(function (a) {
-    return !q || (a.name + a.id + a.phone).toLowerCase().includes(q);
+  const filtAgents = approvedAgents.filter(function (a) {
+    return !q || (a.name + a.id + a.phone + (a.email || "")).toLowerCase().includes(q);
   });
   document.getElementById("adminAgentsBoard").innerHTML = filtAgents.length === 0
-    ? "<p class='muted small'>Koi agent nahi mila.</p>"
+    ? "<p class='muted small'>Abhi koi approved agent nahi hai. New Agent Registrations se approve karein.</p>"
     : filtAgents.map(function (a) {
         const realIdx = agents.findIndex(function (x) { return String(x.id).trim() === String(a.id).trim(); });
         const idx = realIdx >= 0 ? realIdx : 0;
         const isBlocked = a.status === "Blocked";
-        const isApproved = a.status === "Approved";
-        const badgeCls = isBlocked ? "red" : (isApproved ? "" : "gold");
-        const approveBtn = isApproved
-          ? ""
-          : "<button type='button' class='btn wa' onclick='approveAdminAgent(" + idx + ")'>Approve &amp; WhatsApp</button>";
+        const badgeCls = isBlocked ? "red" : "";
         const blockBtn = isBlocked
           ? "<button type='button' class='btn green' onclick='toggleBlockAdminAgent(" + idx + ")'>Unblock ID</button>"
           : "<button type='button' class='btn secondary' onclick='toggleBlockAdminAgent(" + idx + ")'>ID Block</button>";
-        return "<div class='list-item'><div><b>" + a.name + "</b> (" + a.id + ") <span class='badge " + badgeCls + "'>" + (a.status || "Pending") + "</span>" +
+        return "<div class='list-item'><div><b>Agent ID: " + a.id + "</b> — " + a.name + " <span class='badge " + badgeCls + "'>" + a.status + "</span>" +
           "<div class='small muted'>Phone: " + a.phone + " | Email: " + (a.email || "-") + " | " + (a.trade || "") + "</div></div>" +
           "<div style='display:flex;gap:6px;flex-wrap:wrap;'>" +
           "<button type='button' class='btn blue' onclick='openAdminAgentProfile(" + idx + ")'>Agent Profile</button>" +
-          approveBtn +
           blockBtn +
           "<button type='button' class='btn red' onclick='deleteAdminAgent(" + idx + ")'>Delete Agent</button>" +
           "</div></div>";
       }).join("");
-
-  const regList = loadJson("re_agent_registrations_v1", []);
-  const pendingRegs = regList.filter(function (r) { return r.status !== "Approved"; });
   const filtRegs = pendingRegs.filter(function (r) {
     return !q || (String(r.name || "") + String(r.id || "") + String(r.phone || "") + String(r.email || "")).toLowerCase().includes(q);
   });
@@ -2246,8 +2525,9 @@ function renderAdminAll() {
   renderBillsBoards();
   document.getElementById("adminComplainsBoard").innerHTML = complains.length === 0
     ? "<p class='muted small'>Koi complain nahi hai.</p>"
-    : complains.map(function (c) {
-        return "<div class='list-item'><div><b>" + (c.name || "Customer") + "</b> — " + (c.text || "") + "</div></div>";
+    : complains.map(function (c, i) {
+        return "<div class='list-item'><div><b>" + (c.name || "Customer") + "</b> (" + (c.phone || "-") + ") — " + (c.text || "") + "</div>" +
+          "<button type='button' class='btn red' onclick='deleteAdminComplain(" + i + ")'>Delete</button></div>";
       }).join("");
 }
 
@@ -2366,8 +2646,12 @@ function deleteSavedBill(index) {
     return;
   }
   const bills = getBillsList();
+  const target = bills[index];
+  if (!target) return;
+  if (!confirm("Kya aap Bill (" + (target.invNo || "-") + ") ko delete karna chahte hain?")) return;
   bills.splice(index, 1);
   saveJson(KEYS.bills, bills);
+  serverDeleteRecord("bills", target.invNo, bills);
   renderBillsBoards();
 }
 
@@ -2417,6 +2701,7 @@ function generateBillPreview(e, skipSave) {
       bills.unshift(rec);
     }
     saveJson(KEYS.bills, bills);
+    serverPutCollection("bills", bills);
     document.getElementById("billEditIndex").value = "-1";
     renderBillsBoards();
   }
@@ -2531,16 +2816,40 @@ function printBillSheet() {
   window.print();
 }
 
+
+function updateTopLiveClock() {
+  const el = document.getElementById("topLiveClock");
+  if (!el) return;
+  const now = new Date();
+  const dateStr = now.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  const timeStr = now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true });
+  el.textContent = dateStr + " | " + timeStr;
+}
+
 document.addEventListener("DOMContentLoaded", function () {
   initDefaults();
   const btnAgent = document.getElementById("btnAgentMode");
   const btnAdmin = document.getElementById("btnAdminMode");
-  if (btnAgent) btnAgent.addEventListener("click", function (e) { e.preventDefault(); switchMode("agent"); });
-  if (btnAdmin) btnAdmin.addEventListener("click", function (e) { e.preventDefault(); switchMode("admin"); });
+  if (btnAgent) btnAgent.onclick = function (e) { e.preventDefault(); switchMode("agent"); };
+  if (btnAdmin) btnAdmin.onclick = function (e) { e.preventDefault(); switchMode("admin"); };
+  updateTopLiveClock();
+  setInterval(updateTopLiveClock, 1000);
   syncAuthViews();
   window.addEventListener("scroll", updateCompactHeaderOnScroll, { passive: true });
   checkPublicIdCardLink();
   checkPublicBillLink();
+});
+document.addEventListener("click", function (ev) {
+  const target = ev.target && ev.target.closest ? ev.target.closest("#btnAgentMode, #btnAdminMode, #btnAdminNotifications") : null;
+  if (!target) return;
+  ev.preventDefault();
+  if (target.id === "btnAgentMode") switchMode("agent");
+  else if (target.id === "btnAdminMode") switchMode("admin");
+  else if (target.id === "btnAdminNotifications") openAdminNotificationsModal();
+}, true);
+
+window.addEventListener("error", function (ev) {
+  console.warn("Handled UI error:", ev && ev.message ? ev.message : ev);
 });
 </script>
 </body>
