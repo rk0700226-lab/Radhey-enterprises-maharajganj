@@ -749,7 +749,7 @@
 
 <!-- Public Shareable ID Card Viewer (opens automatically when ?idcard=... link is opened) -->
 <div id="publicIdCardView" class="modal-backdrop">
-  <div class="modal-card" style="max-width:420px;">
+  <div class="modal-card" style="max-width:490px;padding:14px;">
     <div id="publicIdCardContent" class="id-card-preview"></div>
     <div class="actions-row" style="margin-top:12px;">
       <button type="button" class="btn blue" onclick="window.print()">Print / Save PDF</button>
@@ -834,6 +834,7 @@
       <div><label>Create Password *<input type="password" id="regAgPass" required /></label></div>
       <div><label>Role / Trade *<input type="text" id="regAgTrade" value="AC, Fridge &amp; Appliance Technician" required /></label></div>
       <div><label>UPI ID <input type="text" id="regAgUpi" placeholder="agent@upi" /></label></div>
+      <div><label>City / Address <input type="text" id="regAgCity" placeholder="MAHARAJGANJ, UTTAR PRADESH (273303)" /></label></div>
       <div class="full"><label>Small Photo *<input type="file" id="regAgPhotoFile" accept="image/*" onchange="handleRegAgPhotoUpload(this)" required /></label></div>
       <div class="full actions-row">
         <button type="submit" class="btn green">Register Agent</button>
@@ -1404,6 +1405,7 @@ function submitAgentRegistration(e) {
       pass: passVal,
       trade: tradeVal,
       upi: (document.getElementById("regAgUpi")?.value || "").trim(),
+      city: (document.getElementById("regAgCity")?.value || "").trim(),
       validity: "2027-12-31",
       photo: regAgPhotoDataUrl || "",
       createdAt: Date.now(),
@@ -1942,6 +1944,14 @@ function resolveAgentRegistrationRecord(agOrId) {
   merged.validity = regHit.validity || agHit.validity || target.validity || "2026-2027";
   merged.photo = regHit.photo || target.photo || agHit.photo || shortRec.photo || "";
   merged.aadhaar = regHit.aadhaar || agHit.aadhaar || target.aadhaar || shortRec.aadhaar || "";
+  merged.city = regHit.city || target.city || agHit.city || shortRec.city || "MAHARAJGANJ, UTTAR PRADESH (273303)";
+  if (!merged.photo && merged.id) {
+    try {
+      const photoMap = loadJson("re_agent_photos_v1", {});
+      const pKey = String(merged.id).trim().toUpperCase();
+      if (photoMap[pKey]) merged.photo = photoMap[pKey];
+    } catch (e) {}
+  }
   // Never expose password on ID cards or QR verification links
   delete merged.pass;
   delete merged.password;
@@ -1966,7 +1976,7 @@ function buildIdCardHtml(ag) {
   const validityText = ag.validity || "2026-2027";
   const designationText = (ag.trade || "AUTHORISED AGENT").toUpperCase();
 
-  return "<div style='border:3px solid #d4a017;border-radius:14px;overflow:hidden;background:#faf6e8;font-family:Arial,sans-serif;color:#0f172a;box-shadow:0 10px 26px rgba(16,43,70,0.18);'>" +
+  return "<div style='width:100%;max-width:440px;margin:0 auto;border:3px solid #d4a017;border-radius:14px;overflow:hidden;background:#faf6e8;font-family:Arial,sans-serif;color:#0f172a;box-shadow:0 10px 26px rgba(16,43,70,0.18);'>" +
     "<div style='background:linear-gradient(135deg,#0c2340,#133863);padding:12px 14px;color:#fff;position:relative;'>" +
       "<div style='width:58px;height:8px;background:#e2e8f0;border-radius:999px;margin:0 auto 10px;'></div>" +
       "<div style='display:flex;align-items:center;gap:12px;'>" +
@@ -1982,16 +1992,16 @@ function buildIdCardHtml(ag) {
         "</div>" +
       "</div>" +
     "</div>" +
-    "<div style='padding:14px;display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;'>" +
-      "<div style='width:128px;flex-shrink:0;text-align:center;'>" +
-        "<img src='" + photoSrc + "' alt='Passport Photo' style='width:128px;height:156px;object-fit:cover;object-position:top center;border:2.5px solid #d4a017;border-radius:8px;background:#dbeafe;display:block;' />" +
+    "<div style='padding:12px;display:grid;grid-template-columns:116px 1fr;gap:12px;align-items:start;'>" +
+      "<div style='width:116px;text-align:center;'>" +
+        "<img src='" + photoSrc + "' alt='Passport Photo' style='width:116px;height:142px;object-fit:cover;object-position:top center;border:2.5px solid #d4a017;border-radius:8px;background:#dbeafe;display:block;' />" +
         "<div style='font-size:10px;font-weight:800;color:#334155;margin-top:5px;letter-spacing:0.5px;'>PASSPORT PHOTO</div>" +
         "<div style='margin-top:10px;border:2px solid #0c2340;border-radius:10px;padding:8px;background:#fff;'>" +
           makeQrSvg(cardLink, 108) +
           "<div style='font-size:9.5px;font-weight:800;color:#0f172a;margin-top:4px;letter-spacing:0.4px;'>SCAN QR TO VERIFY</div>" +
         "</div>" +
       "</div>" +
-      "<div style='flex:1;min-width:190px;font-size:12px;line-height:1.5;'>" +
+      "<div style='min-width:0;font-size:11.5px;line-height:1.45;'>" +
         "<div style='display:inline-flex;align-items:center;border-radius:5px;overflow:hidden;border:1.5px solid #0c2340;margin-bottom:8px;'>" +
           "<span style='background:#f2b705;color:#0c2340;font-weight:900;font-size:10.5px;padding:4px 8px;'>AGENT ID:</span>" +
           "<span style='background:#0c2340;color:#fff;font-weight:900;font-size:11px;padding:4px 10px;'>" + (ag.id || "-") + "</span>" +
@@ -1999,7 +2009,7 @@ function buildIdCardHtml(ag) {
         "<div style='margin-bottom:7px;'><span style='color:#d4a017;font-weight:900;'>&#9679;</span> <span style='font-size:10px;font-weight:800;color:#475569;'>NAME:</span><div style='font-size:15px;font-weight:900;color:#0c2340;'>" + (ag.name || "-") + "</div></div>" +
         "<div style='margin-bottom:7px;'><span style='color:#d4a017;font-weight:900;'>&#9679;</span> <span style='font-size:10px;font-weight:800;color:#475569;'>PHONE:</span><div style='font-size:13px;font-weight:800;color:#0f172a;'>" + phoneDisplay + "</div></div>" +
         "<div style='margin-bottom:7px;'><span style='color:#d4a017;font-weight:900;'>&#9679;</span> <span style='font-size:10px;font-weight:800;color:#475569;'>DESIGNATION:</span><div style='font-size:12px;font-weight:800;color:#0c2340;'>" + designationText + "</div></div>" +
-        "<div style='margin-bottom:7px;'><span style='color:#d4a017;font-weight:900;'>&#9679;</span> <span style='font-size:10px;font-weight:800;color:#475569;'>CITY:</span><div style='font-size:12px;font-weight:800;color:#0f172a;'>MAHARAJGANJ, UTTAR PRADESH (273303)</div></div>" +
+        "<div style='margin-bottom:7px;'><span style='color:#d4a017;font-weight:900;'>&#9679;</span> <span style='font-size:10px;font-weight:800;color:#475569;'>CITY:</span><div style='font-size:12px;font-weight:800;color:#0f172a;'>" + (ag.city || "MAHARAJGANJ, UTTAR PRADESH (273303)").toUpperCase() + "</div></div>" +
         "<div style='margin-bottom:7px;'><span style='color:#d4a017;font-weight:900;'>&#9679;</span> <span style='font-size:10px;font-weight:800;color:#475569;'>UPI ID:</span><div style='font-size:11.5px;font-weight:800;color:#0f172a;word-break:break-all;'>" + upiDisplay + "</div></div>" +
         "<div style='margin-bottom:10px;'><span style='color:#d4a017;font-weight:900;'>&#9679;</span> <span style='font-size:10px;font-weight:800;color:#475569;'>STATUS:</span><div style='margin-top:3px;'><span style='display:inline-block;padding:4px 12px;border-radius:8px;font-size:11px;font-weight:900;" + statusStyle + "'>&#10003; " + statusText + "</span></div></div>" +
         "<div style='margin-top:12px;text-align:right;position:relative;'>" +
@@ -2042,6 +2052,7 @@ function buildAgentIdCardLink(ag) {
     phone: rec.phone || "",
     trade: rec.trade || "",
     upi: rec.upi || "",
+    city: rec.city || "MAHARAJGANJ, UTTAR PRADESH (273303)",
     validity: rec.validity || "2026-2027",
     status: rec.status || "Pending",
     photo: rec.photo || ""
@@ -2050,6 +2061,11 @@ function buildAgentIdCardLink(ag) {
     const map = loadJson("re_short_idcards_v1", {});
     map[code] = compactRec;
     saveJson("re_short_idcards_v1", map);
+    if (compactRec.photo) {
+      const photoMap = loadJson("re_agent_photos_v1", {});
+      photoMap[code.toUpperCase()] = compactRec.photo;
+      saveJson("re_agent_photos_v1", photoMap);
+    }
   } catch (e) {}
   const baseUrl = "https://rk0700226-lab.github.io/Radhey-enterprises-maharajganj/staff.html";
   let extra = "";
@@ -2061,6 +2077,7 @@ function buildAgentIdCardLink(ag) {
       phone: compactRec.phone,
       trade: compactRec.trade,
       upi: compactRec.upi,
+      city: compactRec.city,
       validity: compactRec.validity,
       status: compactRec.status,
       photo: (compactRec.photo && compactRec.photo.length < 3200) ? compactRec.photo : ""
