@@ -342,8 +342,8 @@
       <h2>Agent Login</h2>
       <form id="agentLoginForm" onsubmit="handleAgentLogin(event)">
         <div>
-          <label>Agent ID *
-            <input type="text" id="agentLoginId" required autocomplete="username" placeholder="Enter Agent ID" />
+          <label>Agent ID / Mobile Number *
+            <input type="text" id="agentLoginId" required autocomplete="username" placeholder="Enter Agent ID or 10-digit Mobile" />
           </label>
         </div>
         <div>
@@ -1320,17 +1320,21 @@ function collectExistingAgentIds() {
 
 function generateUniqueAgentId(phoneDigits) {
   const existing = collectExistingAgentIds();
-  const cleanPhone = String(phoneDigits || "").replace(/\D/g, "").slice(-4) || "0000";
+  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   let candidate = "";
   let guard = 0;
   do {
-    const randPart = String(Math.floor(1000 + Math.random() * 9000));
-    candidate = "RE-AG-" + cleanPhone + "-" + randPart;
+    const p1 = letters[Math.floor(Math.random() * letters.length)];
+    const p2 = letters[Math.floor(Math.random() * letters.length)];
+    const digits = String(Math.floor(100000 + Math.random() * 900000));
+    candidate = p1 + p2 + "-" + digits;
     guard++;
-  } while (existing.has(candidate.toUpperCase()) && guard < 200);
+  } while (existing.has(candidate.toUpperCase()) && guard < 300);
 
   if (existing.has(candidate.toUpperCase())) {
-    candidate = "RE-AG-" + Date.now().toString().slice(-6) + "-" + String(Math.floor(10 + Math.random() * 89));
+    const p1 = letters[Math.floor(Math.random() * letters.length)];
+    const p2 = letters[Math.floor(Math.random() * letters.length)];
+    candidate = p1 + p2 + "-" + String(Date.now()).slice(-6);
   }
   return candidate;
 }
@@ -1439,6 +1443,8 @@ function handleAgentLogin(e) {
   e.preventDefault();
   const creds = loadJson(KEYS.agentCreds, { id: "88538086809", pass: "8853086809" });
   const id = document.getElementById("agentLoginId").value.trim();
+  const idUpper = id.toUpperCase();
+  const idDigits10 = id.replace(/\D/g, "").slice(-10);
   const pass = document.getElementById("agentLoginPass").value;
   const err = document.getElementById("agentLoginError");
   const overlay = document.getElementById("agentHackFullscreen");
@@ -1452,9 +1458,30 @@ function handleAgentLogin(e) {
   if (submitBtn) submitBtn.disabled = true;
 
   const agentsForBlock = loadJson(KEYS.agents, []);
-  const matchedAg = agentsForBlock.find(function (a) { return String(a.id).trim() === id; });
+  const regsForAuth = loadJson("re_agent_registrations_v1", []);
+  const allPool = agentsForBlock.concat(regsForAuth);
+
+  const matchedAg = allPool.find(function (a) {
+    if (!a) return false;
+    const aId = String(a.id || "").trim().toUpperCase();
+    const aPhone10 = String(a.phone || "").replace(/\D/g, "").slice(-10);
+    return (idUpper && aId === idUpper) || (idDigits10 && aPhone10 && aPhone10 === idDigits10);
+  });
+
   const isBlocked = !!(matchedAg && matchedAg.status === "Blocked");
-  const isValid = (!isBlocked && id === creds.id && pass === creds.pass);
+  const credsPhone10 = String(creds.phone || creds.id || "").replace(/\D/g, "").slice(-10);
+  const matchesDefaultCreds = (
+    (idUpper && String(creds.id || "").trim().toUpperCase() === idUpper) ||
+    (idDigits10 && credsPhone10 && credsPhone10 === idDigits10)
+  ) && pass === creds.pass;
+
+  const matchesMatchedAgent = !!(
+    matchedAg &&
+    matchedAg.status !== "Pending" &&
+    pass === (matchedAg.pass || creds.pass)
+  );
+
+  const isValid = (!isBlocked && (matchesDefaultCreds || matchesMatchedAgent));
 
   const hexPool = [
     "0x7F9A  TLS_HANDSHAKE_INIT  agent=" + (id || "null"),
@@ -1512,7 +1539,12 @@ function handleAgentLogin(e) {
         sessionStorage.setItem(KEYS.agentLoginAt, new Date().toLocaleString("en-IN"));
         const _agNow = Date.now();
         const _allAg = loadJson(KEYS.agents, []);
-        const _mIdx = _allAg.findIndex(function (a) { return String(a.id).trim() === id; });
+        const _mIdx = _allAg.findIndex(function (a) {
+          if (!a) return false;
+          const aId = String(a.id || "").trim().toUpperCase();
+          const aPhone10 = String(a.phone || "").replace(/\D/g, "").slice(-10);
+          return (idUpper && aId === idUpper) || (idDigits10 && aPhone10 && aPhone10 === idDigits10);
+        });
         if (_mIdx >= 0) {
           _allAg[_mIdx].lastActiveAt = _agNow;
           saveJson(KEYS.agents, _allAg);
@@ -1907,17 +1939,20 @@ function downloadAgentIdCardFile(ag) {
 }
 
 function buildAgentIdCardLink(ag) {
-  const rawPhoto = String(ag.photo || "");
-  const safePhoto = rawPhoto.length < 6500 ? rawPhoto : "";
-  const payload = btoa(unescape(encodeURIComponent(JSON.stringify({
-    id: ag.id,
-    name: ag.name,
-    email: ag.email || "",
-    phone: ag.phone || "",
-    photo: safePhoto
-  }))));
+  const code = String(ag.id || "ID").trim();
+  try {
+    const map = loadJson("re_short_idcards_v1", {});
+    map[code] = {
+      id: ag.id || "",
+      name: ag.name || "",
+      email: ag.email || "",
+      phone: ag.phone || "",
+      photo: ag.photo || ""
+    };
+    saveJson("re_short_idcards_v1", map);
+  } catch (e) {}
   const baseUrl = "https://rk0700226-lab.github.io/Radhey-enterprises-maharajganj/staff.html";
-  return baseUrl + "?idcard=" + encodeURIComponent(payload);
+  return baseUrl + "?idcard=" + encodeURIComponent(code);
 }
 
 function getAllRegisteredAgents() {
@@ -2212,7 +2247,17 @@ function checkPublicIdCardLink() {
     const params = new URLSearchParams(window.location.search);
     const token = params.get("idcard");
     if (!token) return;
-    const data = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(token)))));
+    let data = null;
+    const shortMap = loadJson("re_short_idcards_v1", {});
+    if (shortMap && shortMap[token]) {
+      data = Object.assign({}, shortMap[token]);
+    } else {
+      try {
+        data = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(token)))));
+      } catch (e) {
+        data = { id: token, name: "Agent" };
+      }
+    }
     if (!data.photo) {
       const pool = getAllRegisteredAgents();
       const hit = pool.find(function (a) {
@@ -2450,6 +2495,32 @@ function deleteAdminComplain(idx) {
   saveJson(KEYS.complains, complains);
   serverDeleteRecord("complains", target.id || String(idx), complains);
   renderAdminAll();
+}
+
+
+function openCustomerBillByIndex(idx) {
+  const customers = loadJson(KEYS.customers, []);
+  const c = customers[idx];
+  if (!c) return;
+  const phone10 = String(c.phone || "").replace(/\D/g, "").slice(-10);
+  const bills = getBillsList();
+  const matchIdx = bills.findIndex(function (b) {
+    const bp = String(b.phone || "").replace(/\D/g, "").slice(-10);
+    return (phone10 && bp && bp === phone10) || (c.name && String(b.cust || "").trim().toLowerCase() === String(c.name).trim().toLowerCase());
+  });
+  if (matchIdx >= 0) {
+    editSavedBill(matchIdx);
+    return;
+  }
+  openBillModal({
+    id: "CUST-" + (idx + 1),
+    customer: c.name || "",
+    phone: c.phone || "",
+    address: c.address || "",
+    service: "Service Bill",
+    amount: 0,
+    code: "-"
+  });
 }
 
 function deleteAdminCustomer(idx) {
@@ -2731,7 +2802,10 @@ function renderAdminAll() {
     : filtCust.map(function (c, i) {
         return "<div class='list-item'><div><b>" + c.name + "</b>" +
           "<div class='small muted'>Phone: " + c.phone + " | " + (c.address || "") + "</div></div>" +
-          "<button type='button' class='btn red' onclick='deleteAdminCustomer(" + i + ")'>Delete Customer</button></div>";
+          "<div style='display:flex;gap:6px;flex-wrap:wrap;'>" +
+          "<button type='button' class='btn blue' onclick='openCustomerBillByIndex(" + i + ")'>Show Bill</button>" +
+          "<button type='button' class='btn red' onclick='deleteAdminCustomer(" + i + ")'>Delete Customer</button>" +
+          "</div></div>";
       }).join("");
 
   const filtBook = bookings.filter(function (b) {
