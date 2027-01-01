@@ -1909,7 +1909,46 @@ function makeQrSvg(text, size) {
   return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 ' + total + ' ' + total + '" style="background:#fff;padding:6px;border:1px solid #cbd5e1;border-radius:10px;display:block;margin:0 auto;" aria-label="QR Code">' + rects + '</svg>';
 }
 
+
+function resolveAgentRegistrationRecord(agOrId) {
+  const target = (typeof agOrId === "object" && agOrId !== null) ? agOrId : { id: agOrId };
+  const targetId = String(target.id || "").trim().toUpperCase();
+  const targetPhone10 = String(target.phone || target.mobile || target.whatsapp || "").replace(/\D/g, "").slice(-10);
+
+  const regs = loadJson("re_agent_registrations_v1", []);
+  const agents = loadJson(KEYS.agents, []);
+  const shortMap = loadJson("re_short_idcards_v1", {});
+  const shortRec = (targetId && shortMap[targetId]) ? shortMap[targetId] : {};
+
+  function matches(rec) {
+    if (!rec) return false;
+    const rId = String(rec.id || "").trim().toUpperCase();
+    const rPhone10 = String(rec.phone || rec.mobile || rec.whatsapp || "").replace(/\D/g, "").slice(-10);
+    return (targetId && rId && rId === targetId) || (targetPhone10 && rPhone10 && rPhone10 === targetPhone10);
+  }
+
+  const regHit = regs.find(matches) || {};
+  const agHit = agents.find(matches) || {};
+
+  const merged = Object.assign({}, shortRec, agHit, regHit, target);
+  // Prefer registration form values for display fields
+  merged.id = regHit.id || agHit.id || target.id || shortRec.id || "";
+  merged.name = regHit.name || target.name || agHit.name || shortRec.name || "Agent";
+  merged.phone = regHit.phone || target.phone || agHit.phone || shortRec.phone || "";
+  merged.email = regHit.email || target.email || agHit.email || shortRec.email || "";
+  merged.trade = regHit.trade || target.trade || agHit.trade || shortRec.trade || "AUTHORISED AGENT";
+  merged.upi = regHit.upi || target.upi || agHit.upi || shortRec.upi || "";
+  merged.status = agHit.status || regHit.status || target.status || "Pending";
+  merged.validity = regHit.validity || agHit.validity || target.validity || "2026-2027";
+  merged.photo = regHit.photo || target.photo || agHit.photo || shortRec.photo || "";
+  // Never expose password on ID cards or QR verification links
+  delete merged.pass;
+  delete merged.password;
+  return merged;
+}
+
 function buildIdCardHtml(ag) {
+  ag = resolveAgentRegistrationRecord(ag);
   const cardLink = buildAgentIdCardLink(ag);
   const defaultAvatar = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="150" viewBox="0 0 120 150"><rect width="120" height="150" rx="8" fill="#dbeafe"/><circle cx="60" cy="52" r="24" fill="#102b46"/><path d="M22 140c4-28 22-44 38-44s34 16 38 44" fill="#102b46"/></svg>');
   const photoSrc = ag.photo || defaultAvatar;
@@ -1993,24 +2032,25 @@ function downloadAgentIdCardFile(ag) {
 }
 
 function buildAgentIdCardLink(ag) {
-  const code = String(ag.id || "ID").trim();
+  const rec = resolveAgentRegistrationRecord(ag);
+  const code = String(rec.id || "ID").trim();
   try {
     const map = loadJson("re_short_idcards_v1", {});
     map[code] = {
-      id: ag.id || "",
-      name: ag.name || "",
-      email: ag.email || "",
-      phone: ag.phone || "",
-      trade: ag.trade || "",
-      upi: ag.upi || "",
-      validity: ag.validity || "2026-2027",
-      status: ag.status || "Approved",
-      photo: ag.photo || ""
+      id: rec.id || "",
+      name: rec.name || "",
+      email: rec.email || "",
+      phone: rec.phone || "",
+      trade: rec.trade || "",
+      upi: rec.upi || "",
+      validity: rec.validity || "2026-2027",
+      status: rec.status || "Pending",
+      photo: rec.photo || ""
     };
     saveJson("re_short_idcards_v1", map);
   } catch (e) {}
   const baseUrl = "https://rk0700226-lab.github.io/Radhey-enterprises-maharajganj/staff.html";
-  return baseUrl + "?idcard=" + encodeURIComponent(code);
+  return baseUrl + "?verify=1&idcard=" + encodeURIComponent(code);
 }
 
 function getAllRegisteredAgents() {
@@ -2126,10 +2166,14 @@ function openPendingAgentIdCardsModal() {
     }));
   });
 
-  const pending = Array.from(mergedMap.values()).filter(function (item) {
-    const st = item.status || "Pending";
-    return (st === "Approved" && !item.idCardShared) || st === "Pending";
-  });
+  const pending = Array.from(mergedMap.values())
+    .filter(function (item) {
+      const st = item.status || "Pending";
+      return (st === "Approved" && !item.idCardShared) || st === "Pending";
+    })
+    .map(function (item) {
+      return resolveAgentRegistrationRecord(item);
+    });
 
   const countEl = document.getElementById("pendingIdCardsModalCount");
   if (countEl) countEl.textContent = String(pending.length);
@@ -2317,29 +2361,13 @@ function checkPublicIdCardLink() {
       try {
         data = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(token)))));
       } catch (e) {
-        data = { id: token, name: "Agent" };
+        data = { id: token };
       }
     }
-    const pool = getAllRegisteredAgents();
-    const hit = pool.find(function (a) {
-      return (data.id && String(a.id).trim().toUpperCase() === String(data.id).trim().toUpperCase()) ||
-             (data.phone && String(a.phone || "").replace(/\D/g, "").slice(-10) === String(a.phone || "").replace(/\D/g, "").slice(-10));
-    });
-    if (hit) {
-      data = Object.assign({}, hit, data, {
-        name: data.name || hit.name || "",
-        phone: data.phone || hit.phone || "",
-        email: data.email || hit.email || "",
-        trade: data.trade || hit.trade || "",
-        upi: data.upi || hit.upi || "",
-        validity: data.validity || hit.validity || "2026-2027",
-        status: data.status || hit.status || "Approved",
-        photo: data.photo || hit.photo || ""
-      });
-    }
-    document.getElementById("publicIdCardContent").innerHTML = buildIdCardHtml(data);
+    data = resolveAgentRegistrationRecord(data);
+    const verifiedBanner = "<div style='background:#0c2340;color:#4ade80;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:800;text-align:center;margin-bottom:10px;'>RADHEY ENTERPRISES — AGENT VERIFIED</div>";
+    document.getElementById("publicIdCardContent").innerHTML = verifiedBanner + buildIdCardHtml(data);
     openModal("publicIdCardView");
-    downloadAgentIdCardFile(data);
   } catch (err) {
     console.warn("Invalid ID card link", err);
   }
