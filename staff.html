@@ -771,6 +771,7 @@
   <div class="modal-card" style="max-width:840px;">
     <div id="publicBillContent" class="a4-invoice-sheet"></div>
     <div class="actions-row no-print" style="margin-top:12px;">
+      <button type="button" class="btn blue" onclick="downloadCurrentBillFile(window.__publicBillRecord)">Download Bill</button>
       <button type="button" class="btn secondary" onclick="closePublicBill()">Close</button>
     </div>
   </div>
@@ -1958,6 +1959,9 @@ function resolveAgentRegistrationRecord(agOrId) {
       if (photoMap[pKey]) merged.photo = photoMap[pKey];
     } catch (e) {}
   }
+  if (!merged.photo && target && target.photoData) {
+    merged.photo = target.photoData;
+  }
   // Never expose password on ID cards or QR verification links
   delete merged.pass;
   delete merged.password;
@@ -2000,7 +2004,7 @@ function buildIdCardHtml(ag) {
     "</div>" +
     "<div style='padding:12px;display:grid;grid-template-columns:116px 1fr;gap:12px;align-items:start;'>" +
       "<div style='width:116px;text-align:center;'>" +
-        "<img src='" + photoSrc + "' alt='Passport Photo' style='width:116px;height:142px;object-fit:cover;object-position:top center;border:2.5px solid #d4a017;border-radius:8px;background:#dbeafe;display:block;' />" +
+        "<img src='" + photoSrc + "' alt='Passport Photo' onerror=\"this.onerror=null;this.src='" + defaultAvatar + "';\" style='width:116px;height:142px;object-fit:cover;object-position:top center;border:2.5px solid #d4a017;border-radius:8px;background:#dbeafe;display:block;' />" +
         "<div style='font-size:10px;font-weight:800;color:#334155;margin-top:5px;letter-spacing:0.5px;'>PASSPORT PHOTO</div>" +
         "<div style='margin-top:10px;border:2px solid #0c2340;border-radius:10px;padding:8px;background:#fff;'>" +
           makeQrSvg(cardLink, 108) +
@@ -2072,28 +2076,16 @@ function buildAgentIdCardLink(ag) {
       photoMap[code.toUpperCase()] = compactRec.photo;
       saveJson("re_agent_photos_v1", photoMap);
     }
-  } catch (e) {}
-  const baseUrl = "https://rk0700226-lab.github.io/Radhey-enterprises-maharajganj/staff.html";
-  let extra = "";
-  try {
-    const metaOnly = {
-      id: compactRec.id,
-      name: compactRec.name,
-      email: compactRec.email,
-      phone: compactRec.phone,
-      trade: compactRec.trade,
-      upi: compactRec.upi,
-      city: compactRec.city,
-      validity: compactRec.validity,
-      status: compactRec.status,
-      photo: (compactRec.photo && compactRec.photo.length < 18000) ? compactRec.photo : ""
-    };
-    const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(metaOnly))));
-    if (encoded.length < 24000) {
-      extra = "&d=" + encodeURIComponent(encoded);
+    if (isServerSyncEnabled() && code) {
+      fetch(serverCollectionUrl("short_idcards", code.toUpperCase()), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(compactRec)
+      }).catch(function () {});
     }
   } catch (e) {}
-  return baseUrl + "?verify=1&idcard=" + encodeURIComponent(code) + extra;
+  const baseUrl = "https://rk0700226-lab.github.io/Radhey-enterprises-maharajganj/staff.html";
+  return baseUrl + "?verify=1&idcard=" + encodeURIComponent(code);
 }
 
 function getAllRegisteredAgents() {
@@ -2410,34 +2402,31 @@ function checkPublicIdCardLink() {
   try {
     const params = new URLSearchParams(window.location.search);
     const token = params.get("idcard");
-    const dParam = params.get("d");
-    if (!token && !dParam) return;
-    let data = { id: token || "" };
+    if (!token) return;
     const shortMap = loadJson("re_short_idcards_v1", {});
-    if (token && shortMap && shortMap[token]) {
-      data = Object.assign({}, shortMap[token]);
-    }
-    if (dParam) {
-      try {
-        const parsed = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(dParam)))));
-        if (parsed && typeof parsed === "object") {
-          data = Object.assign({}, data, parsed);
-          if (token && shortMap) {
-            shortMap[token] = Object.assign({}, shortMap[token] || {}, parsed);
-            saveJson("re_short_idcards_v1", shortMap);
-          }
-        }
-      } catch (e) {}
-    } else if (token && (!shortMap || !shortMap[token])) {
-      try {
-        const parsed = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(token)))));
-        if (parsed && typeof parsed === "object") data = Object.assign({}, data, parsed);
-      } catch (e) {}
-    }
+    let data = (shortMap && shortMap[token]) ? Object.assign({}, shortMap[token]) : { id: token };
     data = resolveAgentRegistrationRecord(data);
-    const verifiedBanner = "<div style='background:#0c2340;color:#4ade80;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:800;text-align:center;margin-bottom:10px;'>RADHEY ENTERPRISES — AGENT VERIFIED</div>";
-    document.getElementById("publicIdCardContent").innerHTML = verifiedBanner + buildIdCardHtml(data);
-    openModal("publicIdCardView");
+
+    function renderCard(recObj) {
+      const verifiedBanner = "<div style='background:#0c2340;color:#4ade80;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:800;text-align:center;margin-bottom:10px;'>RADHEY ENTERPRISES — AGENT VERIFIED</div>";
+      document.getElementById("publicIdCardContent").innerHTML = verifiedBanner + buildIdCardHtml(recObj);
+      openModal("publicIdCardView");
+    }
+
+    renderCard(data);
+
+    if (isServerSyncEnabled()) {
+      fetch(serverCollectionUrl("short_idcards", String(token).toUpperCase()))
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (remote) {
+          if (remote && typeof remote === "object") {
+            const merged = resolveAgentRegistrationRecord(Object.assign({}, data, remote));
+            shortMap[token] = merged;
+            saveJson("re_short_idcards_v1", shortMap);
+            renderCard(merged);
+          }
+        }).catch(function () {});
+    }
   } catch (err) {
     console.warn("Invalid ID card link", err);
   }
@@ -3190,6 +3179,7 @@ function generateBillPreview(e, skipSave) {
   sheet.innerHTML = buildBillSheetHtml(recForView) +
     '<div class="actions-row no-print" style="margin-top:12px;border-top:1px dashed #cbd5e1;padding-top:10px;">' +
       '<button type="button" class="btn wa" onclick="shareBillOnWhatsApp()">Share on WhatsApp</button>' +
+      '<button type="button" class="btn blue" onclick="downloadCurrentBillFile()">Download Bill</button>' +
     '</div>';
   sheet.classList.remove("hidden");
   sheet.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -3236,9 +3226,42 @@ function getActiveBillRecord(base) {
 }
 
 function buildBillPublicLink(rec) {
-  const payload = btoa(unescape(encodeURIComponent(JSON.stringify(rec))));
+  const code = String(rec.invNo || ("BILL-" + Date.now())).trim();
+  try {
+    const map = loadJson("re_short_bills_v1", {});
+    map[code] = rec;
+    saveJson("re_short_bills_v1", map);
+    if (isServerSyncEnabled()) {
+      fetch(serverCollectionUrl("short_bills", code), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(rec)
+      }).catch(function () {});
+    }
+  } catch (e) {}
   const baseUrl = "https://rk0700226-lab.github.io/Radhey-enterprises-maharajganj/staff.html";
-  return baseUrl + "?bill=" + encodeURIComponent(payload);
+  return baseUrl + "?bill=" + encodeURIComponent(code);
+}
+
+function downloadCurrentBillFile(rec) {
+  const target = rec || window.__lastActiveBillRecord || window.__publicBillRecord;
+  if (!target) {
+    alert("Bill data nahi mila.");
+    return;
+  }
+  const safeInv = String(target.invNo || "bill").replace(/[^a-zA-Z0-9_-]/g, "_");
+  const docHtml = "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Bill - " + (target.invNo || "") + "</title>" +
+    "<style>body{font-family:Arial,sans-serif;background:#f4f7fb;padding:18px;margin:0;}</style></head><body>" +
+    buildBillSheetHtml(target) + "</body></html>";
+  const blob = new Blob([docHtml], { type: "text/html;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "Radhey-Bill-" + safeInv + ".html";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
 }
 
 function buildBillSheetHtml(rec) {
@@ -3297,9 +3320,33 @@ function checkPublicBillLink() {
     const params = new URLSearchParams(window.location.search);
     const token = params.get("bill");
     if (!token) return;
-    const data = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(token)))));
-    document.getElementById("publicBillContent").innerHTML = buildBillSheetHtml(data);
-    openModal("publicBillView");
+    const map = loadJson("re_short_bills_v1", {});
+    let data = (map && map[token]) ? map[token] : null;
+    if (!data) {
+      try {
+        data = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(token)))));
+      } catch (e) {
+        data = null;
+      }
+    }
+    if (data) {
+      window.__publicBillRecord = data;
+      document.getElementById("publicBillContent").innerHTML = buildBillSheetHtml(data);
+      openModal("publicBillView");
+    }
+    if (isServerSyncEnabled()) {
+      fetch(serverCollectionUrl("short_bills", token))
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (remote) {
+          if (remote && typeof remote === "object") {
+            map[token] = remote;
+            saveJson("re_short_bills_v1", map);
+            window.__publicBillRecord = remote;
+            document.getElementById("publicBillContent").innerHTML = buildBillSheetHtml(remote);
+            openModal("publicBillView");
+          }
+        }).catch(function () {});
+    }
   } catch (err) {
     console.warn("Invalid bill QR link", err);
   }
