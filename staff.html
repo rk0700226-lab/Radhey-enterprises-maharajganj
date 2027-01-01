@@ -249,7 +249,13 @@
     .pv-main-table td.pv-amt-cell{padding:10px;vertical-align:top;border-bottom:1px solid #1f2937;font-weight:700;}
     .pv-bank-box{border:1px solid #1f2937;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:14px;margin-top:16px;}
     .pv-sign-row{display:flex;justify-content:flex-end;padding:14px 4px 6px;font-size:12px;text-align:right;}
-    @media print{.no-print{display:none!important;}}
+    @media print{
+      .no-print{display:none!important;}
+      *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;}
+      body{background:#fff!important;}
+      #publicIdCardView .modal-card{box-shadow:none!important;border:0!important;max-width:460px!important;width:100%!important;padding:0!important;margin:0 auto!important;max-height:none!important;overflow:visible!important;}
+      #publicIdCardView img{display:block!important;visibility:visible!important;opacity:1!important;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;}
+    }
 
     /* Post-login UI polish */
     .card{border-radius:16px;border:1px solid #dbe5f0;box-shadow:0 8px 24px rgba(16,43,70,0.06)}
@@ -751,7 +757,7 @@
 <div id="publicIdCardView" class="modal-backdrop">
   <div class="modal-card" style="max-width:490px;padding:14px;">
     <div id="publicIdCardContent" class="id-card-preview"></div>
-    <div class="actions-row" style="margin-top:12px;">
+    <div class="actions-row no-print" style="margin-top:12px;">
       <button type="button" class="btn blue" onclick="window.print()">Print / Save PDF</button>
       <button type="button" class="btn secondary" onclick="closePublicIdCard()">Close</button>
     </div>
@@ -1185,8 +1191,8 @@ function handleRegAgPhotoUpload(input) {
     const img = new Image();
     img.onload = function () {
       const canvas = document.createElement("canvas");
-      canvas.width = 240;
-      canvas.height = 300;
+      canvas.width = 120;
+      canvas.height = 150;
       const ctx = canvas.getContext("2d");
       const targetRatio = canvas.width / canvas.height;
       const srcRatio = img.width / img.height;
@@ -1199,7 +1205,7 @@ function handleRegAgPhotoUpload(input) {
         sy = 0;
       }
       ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-      regAgPhotoDataUrl = canvas.toDataURL("image/jpeg", 0.82);
+      regAgPhotoDataUrl = canvas.toDataURL("image/jpeg", 0.58);
     };
     img.src = ev.target.result;
   };
@@ -2080,10 +2086,10 @@ function buildAgentIdCardLink(ag) {
       city: compactRec.city,
       validity: compactRec.validity,
       status: compactRec.status,
-      photo: (compactRec.photo && compactRec.photo.length < 3200) ? compactRec.photo : ""
+      photo: (compactRec.photo && compactRec.photo.length < 18000) ? compactRec.photo : ""
     };
     const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(metaOnly))));
-    if (encoded.length < 4200) {
+    if (encoded.length < 24000) {
       extra = "&d=" + encodeURIComponent(encoded);
     }
   } catch (e) {}
