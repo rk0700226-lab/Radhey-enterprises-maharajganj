@@ -833,6 +833,7 @@
       <div><label>Aadhaar Number *<input type="text" id="regAgAadhaar" pattern="[0-9]{12}" maxlength="12" placeholder="12-digit Aadhaar number" required /></label></div>
       <div><label>Create Password *<input type="password" id="regAgPass" required /></label></div>
       <div><label>Role / Trade *<input type="text" id="regAgTrade" value="AC, Fridge &amp; Appliance Technician" required /></label></div>
+      <div><label>UPI ID <input type="text" id="regAgUpi" placeholder="agent@upi" /></label></div>
       <div class="full"><label>Small Photo *<input type="file" id="regAgPhotoFile" accept="image/*" onchange="handleRegAgPhotoUpload(this)" required /></label></div>
       <div class="full actions-row">
         <button type="submit" class="btn green">Register Agent</button>
@@ -1183,11 +1184,21 @@ function handleRegAgPhotoUpload(input) {
     const img = new Image();
     img.onload = function () {
       const canvas = document.createElement("canvas");
-      canvas.width = 120;
-      canvas.height = 120;
+      canvas.width = 240;
+      canvas.height = 300;
       const ctx = canvas.getContext("2d");
-      ctx.drawImage(img, 0, 0, 120, 120);
-      regAgPhotoDataUrl = canvas.toDataURL("image/jpeg", 0.72);
+      const targetRatio = canvas.width / canvas.height;
+      const srcRatio = img.width / img.height;
+      let sx = 0, sy = 0, sw = img.width, sh = img.height;
+      if (srcRatio > targetRatio) {
+        sw = img.height * targetRatio;
+        sx = (img.width - sw) / 2;
+      } else if (srcRatio < targetRatio) {
+        sh = img.width / targetRatio;
+        sy = 0;
+      }
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+      regAgPhotoDataUrl = canvas.toDataURL("image/jpeg", 0.82);
     };
     img.src = ev.target.result;
   };
@@ -1392,6 +1403,7 @@ function submitAgentRegistration(e) {
       aadhaar: aadhaarVal,
       pass: passVal,
       trade: tradeVal,
+      upi: (document.getElementById("regAgUpi")?.value || "").trim(),
       validity: "2027-12-31",
       photo: regAgPhotoDataUrl || "",
       createdAt: Date.now(),
@@ -1989,6 +2001,10 @@ function buildAgentIdCardLink(ag) {
       name: ag.name || "",
       email: ag.email || "",
       phone: ag.phone || "",
+      trade: ag.trade || "",
+      upi: ag.upi || "",
+      validity: ag.validity || "2026-2027",
+      status: ag.status || "Approved",
       photo: ag.photo || ""
     };
     saveJson("re_short_idcards_v1", map);
@@ -2018,6 +2034,7 @@ function getAllRegisteredAgents() {
       aadhaar: rec.aadhaar || rec.aadhar || "",
       pass: rec.pass || rec.password || "8853086809",
       trade: rec.trade || rec.role || rec.service || "AC, Fridge & Appliance Technician",
+      upi: rec.upi || rec.upiId || "",
       validity: rec.validity || "2027-12-31",
       photo: rec.photo || "",
       status: rec.status || "Approved"
@@ -2071,6 +2088,9 @@ function getPendingAgentIdsList() {
     const key = String(r.id).trim().toUpperCase();
     const prev = merged.get(key) || {};
     merged.set(key, Object.assign({}, prev, r, {
+      upi: r.upi || prev.upi || "",
+      trade: r.trade || prev.trade || "AC, Fridge & Appliance Technician",
+      validity: r.validity || prev.validity || "2026-2027",
       photo: r.photo || prev.photo || ""
     }));
   });
@@ -2300,13 +2320,22 @@ function checkPublicIdCardLink() {
         data = { id: token, name: "Agent" };
       }
     }
-    if (!data.photo) {
-      const pool = getAllRegisteredAgents();
-      const hit = pool.find(function (a) {
-        return (data.id && String(a.id).trim() === String(data.id).trim()) ||
-               (data.phone && String(a.phone || "").replace(/\D/g, "").slice(-10) === String(data.phone || "").replace(/\D/g, "").slice(-10));
+    const pool = getAllRegisteredAgents();
+    const hit = pool.find(function (a) {
+      return (data.id && String(a.id).trim().toUpperCase() === String(data.id).trim().toUpperCase()) ||
+             (data.phone && String(a.phone || "").replace(/\D/g, "").slice(-10) === String(a.phone || "").replace(/\D/g, "").slice(-10));
+    });
+    if (hit) {
+      data = Object.assign({}, hit, data, {
+        name: data.name || hit.name || "",
+        phone: data.phone || hit.phone || "",
+        email: data.email || hit.email || "",
+        trade: data.trade || hit.trade || "",
+        upi: data.upi || hit.upi || "",
+        validity: data.validity || hit.validity || "2026-2027",
+        status: data.status || hit.status || "Approved",
+        photo: data.photo || hit.photo || ""
       });
-      if (hit && hit.photo) data.photo = hit.photo;
     }
     document.getElementById("publicIdCardContent").innerHTML = buildIdCardHtml(data);
     openModal("publicIdCardView");
