@@ -1985,14 +1985,22 @@ function autoFillAgentByPhone(val) {
 function getPendingAgentIdsList() {
   const agents = loadJson(KEYS.agents, []);
   const regs = loadJson("re_agent_registrations_v1", []);
-  const seen = new Set();
-  const out = [];
+  const merged = new Map();
   regs.concat(agents).forEach(function (r) {
     if (!r || !r.id) return;
     const key = String(r.id).trim().toUpperCase();
-    if (seen.has(key)) return;
-    seen.add(key);
-    if (r.status === "Pending") out.push(r);
+    const prev = merged.get(key) || {};
+    merged.set(key, Object.assign({}, prev, r, {
+      photo: r.photo || prev.photo || ""
+    }));
+  });
+  const out = [];
+  merged.forEach(function (r) {
+    const isApproved = r.status === "Approved";
+    const isShared = !!r.idCardShared;
+    if ((isApproved && !isShared) || r.status === "Pending") {
+      out.push(r);
+    }
   });
   return out;
 }
@@ -2019,7 +2027,8 @@ function openPendingAgentIdCardsModal() {
   });
 
   const pending = Array.from(mergedMap.values()).filter(function (item) {
-    return (item.status || "Pending") === "Pending";
+    const st = item.status || "Pending";
+    return (st === "Approved" && !item.idCardShared) || st === "Pending";
   });
 
   const countEl = document.getElementById("pendingIdCardsModalCount");
@@ -2149,6 +2158,27 @@ function createAgentIdCard(e) {
   renderAdminAll();
 }
 
+function markAgentIdCardShared(agId) {
+  if (!agId) return;
+  const targetKey = String(agId).trim().toUpperCase();
+  const agents = loadJson(KEYS.agents, []).map(function (a) {
+    if (a && String(a.id).trim().toUpperCase() === targetKey) {
+      return Object.assign({}, a, { idCardShared: true });
+    }
+    return a;
+  });
+  saveJson(KEYS.agents, agents);
+  const regs = loadJson("re_agent_registrations_v1", []).map(function (r) {
+    if (r && String(r.id).trim().toUpperCase() === targetKey) {
+      return Object.assign({}, r, { idCardShared: true });
+    }
+    return r;
+  });
+  saveJson("re_agent_registrations_v1", regs);
+  serverPutCollection("agents", agents);
+  serverPutCollection("registrations", regs);
+}
+
 function shareIdCardOnWhatsApp(ag) {
   if (!ag) return;
   const cardLink = buildAgentIdCardLink(ag);
@@ -2165,10 +2195,14 @@ function shareIdCardOnWhatsApp(ag) {
     alert("Is agent ka WhatsApp number nahi mila.");
     return;
   }
+  markAgentIdCardShared(ag.id);
   const waUrl = "https://wa.me/91" + phone10 + "?text=" + encodeURIComponent(msg);
   const win = window.open(waUrl, "_blank", "noopener,noreferrer");
   if (!win) {
     window.location.href = waUrl;
+  }
+  if (sessionStorage.getItem(KEYS.adminAuth) === "1") {
+    renderAdminAll();
   }
 }
 
@@ -2344,7 +2378,7 @@ function approveNewRegisteredAgent(agId) {
   const regs = loadJson("re_agent_registrations_v1", []);
   const agents = loadJson(KEYS.agents, []);
   const rIdx = regs.findIndex(function (r) { return String(r.id).trim() === String(agId).trim(); });
-  const target = rIdx >= 0 ? Object.assign({}, regs[rIdx], { status: "Approved" }) : null;
+  const target = rIdx >= 0 ? Object.assign({}, regs[rIdx], { status: "Approved", idCardShared: false }) : null;
   if (rIdx >= 0) {
     regs[rIdx] = target;
     saveJson("re_agent_registrations_v1", regs);
@@ -2374,6 +2408,7 @@ function approveAdminAgent(idx) {
   const agents = loadJson(KEYS.agents, []);
   if (!agents[idx]) return;
   agents[idx].status = "Approved";
+  agents[idx].idCardShared = false;
   saveJson(KEYS.agents, agents);
   syncAgentRecordToRegs(agents[idx]);
   sendAgentApprovalWhatsApp(agents[idx]);
@@ -2617,7 +2652,7 @@ function renderAdminAll() {
 
   const regList = loadJson("re_agent_registrations_v1", []);
   const pendingRegs = regList.filter(function (r) { return r.status !== "Approved"; });
-  const approvedAgents = agents.filter(function (a) { return a.status === "Approved" || a.status === "Blocked"; });
+  const approvedAgents = agents.filter(function (a) { return (a.status === "Approved" || a.status === "Blocked"); });
 
   document.getElementById("adminCountAgents").textContent = approvedAgents.length;
   document.getElementById("adminCountCustomers").textContent = customers.length;
