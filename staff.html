@@ -282,6 +282,11 @@
     .hack-fs-overlay .ok{color:#4ade80;font-weight:800;}
     .hack-fs-overlay .warn{color:#facc15;font-weight:700;}
     .hack-fs-overlay .err{color:#f87171;font-weight:800;}
+
+    header.authed-compact .db-badge,
+    header.authed-compact .mode-switch,
+    header.authed-compact nav{display:none!important;}
+    header.authed-compact{padding:10px 5%;}
   </style>
 </head>
 <body>
@@ -535,6 +540,11 @@
           <strong id="adminCountBills">0</strong>
           <span class="sub">Edit / Delete enabled</span>
         </div>
+        <div class="stat-box gold" onclick="switchAdminTab('newreg');scrollToBoard();" style="cursor:pointer;" title="Click to open New Registration Agent board">
+          <small>New Agent Registrations</small>
+          <strong id="adminCountNewReg">0</strong>
+          <span class="sub">Pending approval</span>
+        </div>
       </div>
 
       <div class="card" id="adminSearchSection">
@@ -556,13 +566,14 @@
         </div>
         <div class="subtabs">
           <button type="button" class="subtab-btn active" id="admTabAgents" onclick="switchAdminTab('agents')">Agents</button>
-          <button type="button" class="subtab-btn" id="admTabCustomers" onclick="switchAdminTab('customers')">Customers</button>
+                    <button type="button" class="subtab-btn" id="admTabCustomers" onclick="switchAdminTab('customers')">Customers</button>
           <button type="button" class="subtab-btn" id="admTabBookings" onclick="switchAdminTab('bookings')">Bookings</button>
           <button type="button" class="subtab-btn" id="admTabComplains" onclick="switchAdminTab('complains')">Complains</button>
           <button type="button" class="subtab-btn" id="admTabBills" onclick="switchAdminTab('bills')">Bills / Edit Bill</button>
         </div>
 
         <div id="adminAgentsBoard"></div>
+        <div id="adminNewRegBoard" class="hidden"></div>
         <div id="adminCustomersBoard" class="hidden"></div>
         <div id="adminBookingsBoard" class="hidden"></div>
         <div id="adminComplainsBoard" class="hidden"></div>
@@ -969,6 +980,17 @@ function switchMode(mode) {
   syncAuthViews();
 }
 
+function updateCompactHeaderOnScroll() {
+  const hdr = document.querySelector("header");
+  if (!hdr) return;
+  const isAgent = currentMode === "agent";
+  const agAuthed = sessionStorage.getItem(KEYS.agentAuth) === "1";
+  const adAuthed = sessionStorage.getItem(KEYS.adminAuth) === "1";
+  const isLoggedIn = (isAgent && agAuthed) || (!isAgent && adAuthed);
+  const scrolled = (window.scrollY || window.pageYOffset || 0) > 24;
+  hdr.classList.toggle("authed-compact", isLoggedIn && scrolled);
+}
+
 function syncAuthViews() {
   const isAgent = currentMode === "agent";
   const agAuthed = sessionStorage.getItem(KEYS.agentAuth) === "1";
@@ -984,6 +1006,7 @@ function syncAuthViews() {
   document.getElementById("adminLoginCard").classList.toggle("hidden", adAuthed);
   document.getElementById("adminDashboard").classList.toggle("hidden", !adAuthed);
   if (adAuthed) renderAdminAll();
+  updateCompactHeaderOnScroll();
 }
 
 
@@ -1120,12 +1143,41 @@ function saveAdminAgentFormConfig(e) {
   msg.classList.remove("hidden");
 }
 
+
+function collectExistingAgentIds() {
+  const ids = new Set();
+  const agents = loadJson(KEYS.agents, []);
+  const regs = loadJson("re_agent_registrations_v1", []);
+  const pool = getAllRegisteredAgents();
+  agents.forEach(function (a) { if (a && a.id) ids.add(String(a.id).trim().toUpperCase()); });
+  regs.forEach(function (r) { if (r && r.id) ids.add(String(r.id).trim().toUpperCase()); });
+  pool.forEach(function (p) { if (p && p.id) ids.add(String(p.id).trim().toUpperCase()); });
+  return ids;
+}
+
+function generateUniqueAgentId(phoneDigits) {
+  const existing = collectExistingAgentIds();
+  const cleanPhone = String(phoneDigits || "").replace(/\D/g, "").slice(-4) || "0000";
+  let candidate = "";
+  let guard = 0;
+  do {
+    const randPart = String(Math.floor(1000 + Math.random() * 9000));
+    candidate = "RE-AG-" + cleanPhone + "-" + randPart;
+    guard++;
+  } while (existing.has(candidate.toUpperCase()) && guard < 200);
+
+  if (existing.has(candidate.toUpperCase())) {
+    candidate = "RE-AG-" + Date.now().toString().slice(-6) + "-" + String(Math.floor(10 + Math.random() * 89));
+  }
+  return candidate;
+}
+
 function submitAgentRegistration(e) {
   e.preventDefault();
   applyRegFormConfigToModal();
   const cfg = getRegFormConfig();
   const phoneDigits = String(document.getElementById("regAgPhone").value || "").replace(/\D/g, "");
-  const agId = phoneDigits.slice(-10) || phoneDigits;
+  const agId = generateUniqueAgentId(phoneDigits);
   const aadhaarVal = String(document.getElementById("regAgAadhaar").value || "").replace(/\D/g, "");
   if (cfg.aadhaar && aadhaarVal.length !== 12) {
     alert("12-digit Aadhaar Number compulsory hai.");
@@ -1148,14 +1200,25 @@ function submitAgentRegistration(e) {
     status: "Pending"
   };
 
+  const phone10 = phoneDigits.slice(-10);
   const agents = loadJson(KEYS.agents, []);
-  const idx = agents.findIndex(function (a) { return String(a.id).trim() === agId; });
-  if (idx >= 0) agents[idx] = Object.assign({}, agents[idx], rec); else agents.unshift(rec);
-  saveJson(KEYS.agents, agents);
-
   const regs = loadJson("re_agent_registrations_v1", []);
-  const rIdx = regs.findIndex(function (a) { return String(a.id).trim() === agId; });
-  if (rIdx >= 0) regs[rIdx] = rec; else regs.unshift(rec);
+  const dupAgent = agents.find(function (a) {
+    const aPhone10 = String(a.phone || "").replace(/\D/g, "").slice(-10);
+    return String(a.id).trim().toUpperCase() === agId.toUpperCase() || (phone10 && aPhone10 === phone10);
+  });
+  const dupReg = regs.find(function (r) {
+    const rPhone10 = String(r.phone || "").replace(/\D/g, "").slice(-10);
+    return String(r.id).trim().toUpperCase() === agId.toUpperCase() || (phone10 && rPhone10 === phone10);
+  });
+  if (dupAgent || dupReg) {
+    const existingId = (dupAgent && dupAgent.id) || (dupReg && dupReg.id) || agId;
+    alert("Is mobile/ID ke saath Agent ID pehle se maujood hai (" + existingId + "). Duplicate ID nahi banegi.");
+    return;
+  }
+  agents.unshift(rec);
+  saveJson(KEYS.agents, agents);
+  regs.unshift(rec);
   saveJson("re_agent_registrations_v1", regs);
 
   const msg = document.getElementById("regAgMsg");
@@ -1494,11 +1557,20 @@ function renderAgentAll() {
 }
 
 function switchAdminTab(tab) {
-  ["agents", "customers", "bookings", "complains", "bills"].forEach(function (t) {
-    const el = document.getElementById("admTab" + t.charAt(0).toUpperCase() + t.slice(1));
+  const mapIds = {
+    agents: "admTabAgents",
+    customers: "admTabCustomers",
+    bookings: "admTabBookings",
+    complains: "admTabComplains",
+    bills: "admTabBills"
+  };
+  Object.keys(mapIds).forEach(function (t) {
+    const el = document.getElementById(mapIds[t]);
     if (el) el.classList.toggle("active", tab === t);
   });
   document.getElementById("adminAgentsBoard").classList.toggle("hidden", tab !== "agents");
+  const newRegBoard = document.getElementById("adminNewRegBoard");
+  if (newRegBoard) newRegBoard.classList.toggle("hidden", tab !== "newreg");
   document.getElementById("adminCustomersBoard").classList.toggle("hidden", tab !== "customers");
   document.getElementById("adminBookingsBoard").classList.toggle("hidden", tab !== "bookings");
   document.getElementById("adminComplainsBoard").classList.toggle("hidden", tab !== "complains");
@@ -1661,8 +1733,8 @@ function autoFillAgentByPhone(val) {
     statusEl.textContent = "Registration form se details auto-fill ho gayi hain (" + found.name + ").";
     statusEl.style.color = "#16803c";
   } else {
-    document.getElementById("newAgId").value = q10;
-    statusEl.textContent = "Is number ka registration record nahi mila — Name/Password check karke card banayein.";
+    document.getElementById("newAgId").value = generateUniqueAgentId(q10);
+    statusEl.textContent = "Is number ka registration record nahi mila — unique Agent ID auto-generate ho gayi hai.";
     statusEl.style.color = "#637286";
   }
 }
@@ -1701,8 +1773,12 @@ function createAgentIdCard(e) {
     status: "Approved"
   };
   const agents = loadJson(KEYS.agents, []);
-  const existIdx = agents.findIndex(function (a) { return String(a.id).trim() === ag.id; });
-  if (existIdx >= 0) agents[existIdx] = ag; else agents.push(ag);
+  const existIdx = agents.findIndex(function (a) { return String(a.id).trim().toUpperCase() === ag.id.toUpperCase(); });
+  if (existIdx >= 0) {
+    alert("Agent ID (" + ag.id + ") pehle se maujood hai. Duplicate ID nahi banegi.");
+    return;
+  }
+  agents.push(ag);
   saveJson(KEYS.agents, agents);
 
   const cardLink = buildAgentIdCardLink(ag);
@@ -1900,11 +1976,43 @@ function saveEditedAgentProfile(e) {
   }
 }
 
+
+function approveNewRegisteredAgent(agId) {
+  const regs = loadJson("re_agent_registrations_v1", []);
+  const agents = loadJson(KEYS.agents, []);
+  const rIdx = regs.findIndex(function (r) { return String(r.id).trim() === String(agId).trim(); });
+  const target = rIdx >= 0 ? Object.assign({}, regs[rIdx], { status: "Approved" }) : null;
+  if (rIdx >= 0) {
+    regs[rIdx] = target;
+    saveJson("re_agent_registrations_v1", regs);
+  }
+  const aIdx = agents.findIndex(function (a) { return String(a.id).trim() === String(agId).trim(); });
+  if (aIdx >= 0) {
+    agents[aIdx] = Object.assign({}, agents[aIdx], target || {}, { status: "Approved" });
+  } else if (target) {
+    agents.unshift(target);
+  }
+  saveJson(KEYS.agents, agents);
+  if (target) sendAgentApprovalWhatsApp(target);
+  renderAdminAll();
+}
+
+function deleteNewRegisteredAgent(agId) {
+  const regs = loadJson("re_agent_registrations_v1", []);
+  const nextRegs = regs.filter(function (r) { return String(r.id).trim() !== String(agId).trim(); });
+  saveJson("re_agent_registrations_v1", nextRegs);
+  const agents = loadJson(KEYS.agents, []);
+  const nextAgents = agents.filter(function (a) { return String(a.id).trim() !== String(agId).trim(); });
+  saveJson(KEYS.agents, nextAgents);
+  renderAdminAll();
+}
+
 function approveAdminAgent(idx) {
   const agents = loadJson(KEYS.agents, []);
   if (!agents[idx]) return;
   agents[idx].status = "Approved";
   saveJson(KEYS.agents, agents);
+  syncAgentRecordToRegs(agents[idx]);
   sendAgentApprovalWhatsApp(agents[idx]);
   renderAdminAll();
 }
@@ -2054,6 +2162,8 @@ function renderAdminAll() {
   document.getElementById("adminAgentPayoutTotal").textContent = "₹" + agentPayoutTotal;
   document.getElementById("adminCountComplains").textContent = complains.length;
   document.getElementById("adminCountBills").textContent = billsList.length;
+  const newRegCountCard = document.getElementById("adminCountNewReg");
+  if (newRegCountCard) newRegCountCard.textContent = String(pendingRegs.length);
 
   const filtAgents = agents.filter(function (a) {
     return !q || (a.name + a.id + a.phone).toLowerCase().includes(q);
@@ -2064,7 +2174,11 @@ function renderAdminAll() {
         const realIdx = agents.findIndex(function (x) { return String(x.id).trim() === String(a.id).trim(); });
         const idx = realIdx >= 0 ? realIdx : 0;
         const isBlocked = a.status === "Blocked";
-        const badgeCls = isBlocked ? "red" : (a.status === "Approved" ? "" : "gold");
+        const isApproved = a.status === "Approved";
+        const badgeCls = isBlocked ? "red" : (isApproved ? "" : "gold");
+        const approveBtn = isApproved
+          ? ""
+          : "<button type='button' class='btn wa' onclick='approveAdminAgent(" + idx + ")'>Approve &amp; WhatsApp</button>";
         const blockBtn = isBlocked
           ? "<button type='button' class='btn green' onclick='toggleBlockAdminAgent(" + idx + ")'>Unblock ID</button>"
           : "<button type='button' class='btn secondary' onclick='toggleBlockAdminAgent(" + idx + ")'>ID Block</button>";
@@ -2072,11 +2186,37 @@ function renderAdminAll() {
           "<div class='small muted'>Phone: " + a.phone + " | Email: " + (a.email || "-") + " | " + (a.trade || "") + "</div></div>" +
           "<div style='display:flex;gap:6px;flex-wrap:wrap;'>" +
           "<button type='button' class='btn blue' onclick='openAdminAgentProfile(" + idx + ")'>Agent Profile</button>" +
-          "<button type='button' class='btn wa' onclick='approveAdminAgent(" + idx + ")'>Approve &amp; WhatsApp</button>" +
+          approveBtn +
           blockBtn +
           "<button type='button' class='btn red' onclick='deleteAdminAgent(" + idx + ")'>Delete Agent</button>" +
           "</div></div>";
       }).join("");
+
+  const regList = loadJson("re_agent_registrations_v1", []);
+  const pendingRegs = regList.filter(function (r) { return r.status !== "Approved"; });
+  const filtRegs = pendingRegs.filter(function (r) {
+    return !q || (String(r.name || "") + String(r.id || "") + String(r.phone || "") + String(r.email || "")).toLowerCase().includes(q);
+  });
+
+
+  const newRegBoardEl = document.getElementById("adminNewRegBoard");
+  if (newRegBoardEl) {
+    newRegBoardEl.innerHTML = filtRegs.length === 0
+      ? "<p class='muted small'>Koi naya pending agent registration nahi hai.</p>"
+      : filtRegs.map(function (r) {
+          const agIdx = agents.findIndex(function (x) { return String(x.id).trim() === String(r.id).trim(); });
+          const idx = agIdx >= 0 ? agIdx : 0;
+          const isBlocked = r.status === "Blocked";
+          const badgeCls = isBlocked ? "red" : "gold";
+          return "<div class='list-item'><div><b>" + (r.name || "Agent") + "</b> (" + (r.id || "-") + ") <span class='badge " + badgeCls + "'>" + (r.status || "Pending") + "</span>" +
+            "<div class='small muted'>Phone: " + (r.phone || "-") + " | Email: " + (r.email || "-") + " | " + (r.trade || "") + "</div></div>" +
+            "<div style='display:flex;gap:6px;flex-wrap:wrap;'>" +
+            "<button type='button' class='btn wa' onclick='approveNewRegisteredAgent(\"" + String(r.id || "").replace(/'/g, "") + "\")'>Approve &amp; WhatsApp</button>" +
+            (agIdx >= 0 ? "<button type='button' class='btn blue' onclick='openAdminAgentProfile(" + idx + ")'>Agent Profile</button>" : "") +
+            "<button type='button' class='btn red' onclick='deleteNewRegisteredAgent(\"" + String(r.id || "").replace(/'/g, "") + "\")'>Delete</button>" +
+            "</div></div>";
+        }).join("");
+  }
 
   const filtCust = customers.filter(function (c) {
     return !q || (c.name + c.phone + c.address).toLowerCase().includes(q);
@@ -2398,6 +2538,7 @@ document.addEventListener("DOMContentLoaded", function () {
   if (btnAgent) btnAgent.addEventListener("click", function (e) { e.preventDefault(); switchMode("agent"); });
   if (btnAdmin) btnAdmin.addEventListener("click", function (e) { e.preventDefault(); switchMode("admin"); });
   syncAuthViews();
+  window.addEventListener("scroll", updateCompactHeaderOnScroll, { passive: true });
   checkPublicIdCardLink();
   checkPublicBillLink();
 });
