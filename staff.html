@@ -1322,60 +1322,88 @@ function generateUniqueAgentId(phoneDigits) {
 }
 
 function submitAgentRegistration(e) {
-  e.preventDefault();
-  applyRegFormConfigToModal();
-  const cfg = getRegFormConfig();
-  const phoneDigits = String(document.getElementById("regAgPhone").value || "").replace(/\D/g, "");
-  const agId = generateUniqueAgentId(phoneDigits);
-  const aadhaarVal = String(document.getElementById("regAgAadhaar").value || "").replace(/\D/g, "");
-  if (cfg.aadhaar && aadhaarVal.length !== 12) {
-    alert("12-digit Aadhaar Number compulsory hai.");
-    return;
-  }
-  if (cfg.photo && !regAgPhotoDataUrl) {
-    alert("Small Photo upload karna compulsory hai.");
-    return;
-  }
-  const rec = {
-    id: agId,
-    name: document.getElementById("regAgName").value.trim(),
-    phone: document.getElementById("regAgPhone").value.trim(),
-    email: document.getElementById("regAgEmail").value.trim(),
-    aadhaar: aadhaarVal,
-    pass: document.getElementById("regAgPass").value,
-    trade: document.getElementById("regAgTrade").value.trim() || "AC, Fridge & Appliance Technician",
-    validity: "2027-12-31",
-    photo: regAgPhotoDataUrl || "",
-    createdAt: Date.now(),
-    lastActiveAt: Date.now(),
-    status: "Pending"
-  };
+  try {
+    e.preventDefault();
+    applyRegFormConfigToModal();
+    const cfg = getRegFormConfig();
+    const nameVal = (document.getElementById("regAgName")?.value || "").trim();
+    const phoneRaw = (document.getElementById("regAgPhone")?.value || "").trim();
+    const phoneDigits = phoneRaw.replace(/\D/g, "");
+    const phone10 = phoneDigits.slice(-10);
+    const emailVal = (document.getElementById("regAgEmail")?.value || "").trim();
+    const aadhaarVal = String(document.getElementById("regAgAadhaar")?.value || "").replace(/\D/g, "");
+    const passVal = document.getElementById("regAgPass")?.value || "";
+    const tradeVal = (document.getElementById("regAgTrade")?.value || "").trim() || "AC, Fridge & Appliance Technician";
 
-  const phone10 = phoneDigits.slice(-10);
-  const agents = loadJson(KEYS.agents, []);
-  const regs = loadJson("re_agent_registrations_v1", []);
-  const dupAgent = agents.find(function (a) {
-    const aPhone10 = String(a.phone || "").replace(/\D/g, "").slice(-10);
-    return String(a.id).trim().toUpperCase() === agId.toUpperCase() || (phone10 && aPhone10 === phone10);
-  });
-  const dupReg = regs.find(function (r) {
-    const rPhone10 = String(r.phone || "").replace(/\D/g, "").slice(-10);
-    return String(r.id).trim().toUpperCase() === agId.toUpperCase() || (phone10 && rPhone10 === phone10);
-  });
-  if (dupAgent || dupReg) {
-    const existingId = (dupAgent && dupAgent.id) || (dupReg && dupReg.id) || agId;
-    alert("Is mobile/ID ke saath Agent ID pehle se maujood hai (" + existingId + "). Duplicate ID nahi banegi.");
-    return;
-  }
-  agents.unshift(rec);
-  saveJson(KEYS.agents, agents);
-  regs.unshift(rec);
-  saveJson("re_agent_registrations_v1", regs);
+    if (cfg.aadhaar && aadhaarVal.length !== 12) {
+      alert("12-digit Aadhaar Number compulsory hai.");
+      return;
+    }
+    if (cfg.photo && !regAgPhotoDataUrl) {
+      alert("Small Photo upload karna compulsory hai.");
+      return;
+    }
 
-  const msg = document.getElementById("regAgMsg");
-  if (msg) {
-    msg.textContent = "Registration submit ho gaya hai (Agent ID: " + agId + "). Admin approval ke baad login aur ID card auto-fill hoga.";
-    msg.classList.remove("hidden");
+    const agents = loadJson(KEYS.agents, []);
+    const regs = loadJson("re_agent_registrations_v1", []);
+
+    const existingActive = agents.find(function (a) {
+      if (!a) return false;
+      const aPhone10 = String(a.phone || "").replace(/\D/g, "").slice(-10);
+      const aAadhaar = String(a.aadhaar || "").replace(/\D/g, "");
+      return (phone10 && aPhone10 === phone10) || (aadhaarVal && aAadhaar && aAadhaar === aadhaarVal);
+    }) || regs.find(function (r) {
+      if (!r) return false;
+      const rPhone10 = String(r.phone || "").replace(/\D/g, "").slice(-10);
+      const rAadhaar = String(r.aadhaar || "").replace(/\D/g, "");
+      return (phone10 && rPhone10 === phone10) || (aadhaarVal && rAadhaar && rAadhaar === aadhaarVal);
+    });
+
+    if (existingActive) {
+      alert("Is Agent ID (" + existingActive.id + ") ka record abhi active/maujood hai. Admin ke delete karne ke baad hi dobara registration hoga.");
+      return;
+    }
+
+    const agId = generateUniqueAgentId(phoneDigits || aadhaarVal || "0000");
+    const rec = {
+      id: agId,
+      name: nameVal,
+      phone: phoneRaw,
+      email: emailVal,
+      aadhaar: aadhaarVal,
+      pass: passVal,
+      trade: tradeVal,
+      validity: "2027-12-31",
+      photo: regAgPhotoDataUrl || "",
+      createdAt: Date.now(),
+      lastActiveAt: Date.now(),
+      status: "Pending"
+    };
+
+    agents.unshift(rec);
+    saveJson(KEYS.agents, agents);
+    regs.unshift(rec);
+    saveJson("re_agent_registrations_v1", regs);
+    serverPutCollection("agents", agents);
+    serverPutCollection("registrations", regs);
+
+    updateAgentBoardPendingCount();
+    updateAdminNotificationBadge();
+    if (sessionStorage.getItem(KEYS.adminAuth) === "1") {
+      renderAdminAll();
+    }
+
+    const msg = document.getElementById("regAgMsg");
+    if (msg) {
+      msg.textContent = "Registration submit ho gaya hai (Agent ID: " + agId + "). Admin approval ke baad login hoga.";
+      msg.classList.remove("hidden");
+    }
+    const form = document.getElementById("agentRegisterForm");
+    if (form) form.reset();
+    regAgPhotoDataUrl = "";
+  } catch (err) {
+    console.error("submitAgentRegistration error:", err);
+    alert("Registration submit karte waqt error aaya. Kripya sabhi fields check karein.");
   }
 }
 
