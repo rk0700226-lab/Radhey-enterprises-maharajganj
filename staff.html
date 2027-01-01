@@ -1166,6 +1166,7 @@ function syncAuthViews() {
     if (adDash) adDash.classList.toggle("hidden", !adAuthed);
     if (adAuthed) { renderAdminAll(); syncAdminBoardsFromServer(); }
     updateCompactHeaderOnScroll();
+    if (!isAnyStaffLoggedIn()) clearAwayLogoutTimer();
   } catch (err) {
     console.error("syncAuthViews error:", err);
   }
@@ -3008,6 +3009,63 @@ function printBillSheet() {
 }
 
 
+
+const AWAY_AUTO_LOGOUT_MS = 15000;
+let awayLogoutTimer = null;
+
+function isAnyStaffLoggedIn() {
+  return sessionStorage.getItem(KEYS.agentAuth) === "1" || sessionStorage.getItem(KEYS.adminAuth) === "1";
+}
+
+function clearAwayLogoutTimer() {
+  if (awayLogoutTimer) {
+    clearTimeout(awayLogoutTimer);
+    awayLogoutTimer = null;
+  }
+}
+
+function performAutoLogoutIfAway() {
+  awayLogoutTimer = null;
+  if (!isAnyStaffLoggedIn()) return;
+  const isHidden = document.hidden || document.visibilityState === "hidden";
+  const isBlurred = typeof document.hasFocus === "function" ? !document.hasFocus() : false;
+  if (!isHidden && !isBlurred) return;
+  sessionStorage.removeItem(KEYS.agentAuth);
+  sessionStorage.removeItem(KEYS.adminAuth);
+  syncAuthViews();
+}
+
+function scheduleAwayLogoutTimer() {
+  clearAwayLogoutTimer();
+  if (!isAnyStaffLoggedIn()) return;
+  const isHidden = document.hidden || document.visibilityState === "hidden";
+  const isBlurred = typeof document.hasFocus === "function" ? !document.hasFocus() : false;
+  if (isHidden || isBlurred) {
+    awayLogoutTimer = setTimeout(performAutoLogoutIfAway, AWAY_AUTO_LOGOUT_MS);
+  }
+}
+
+function bindAwayAutoLogout() {
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+      scheduleAwayLogoutTimer();
+    } else {
+      clearAwayLogoutTimer();
+    }
+  });
+  window.addEventListener("blur", function () {
+    scheduleAwayLogoutTimer();
+  });
+  window.addEventListener("focus", function () {
+    if (!document.hidden) {
+      clearAwayLogoutTimer();
+    }
+  });
+  window.addEventListener("pagehide", function () {
+    scheduleAwayLogoutTimer();
+  });
+}
+
 function updateTopLiveClock() {
   const el = document.getElementById("topLiveClock");
   if (!el) return;
@@ -3026,6 +3084,7 @@ document.addEventListener("DOMContentLoaded", function () {
   updateTopLiveClock();
   setInterval(updateTopLiveClock, 1000);
   syncAuthViews();
+  bindAwayAutoLogout();
   window.addEventListener("scroll", updateCompactHeaderOnScroll, { passive: true });
   checkPublicIdCardLink();
   checkPublicBillLink();
