@@ -609,7 +609,7 @@
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
             <h3 style="margin:0;color:#102b46;">Agent Board — All Options</h3>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="btn purple" id="btnAgentBoardCreateId" onclick="openCreateAgentIdModal()">Create Agent ID Card (Pending: <span id="agentBoardPendingIdCount">0</span>)</button>
+              <button type="button" class="btn purple" id="btnAgentBoardCreateId" onclick="openPendingAgentIdCardsModal()">Agent ID Card (Pending: <span id="agentBoardPendingIdCount">0</span>)</button>
               <button type="button" class="btn" onclick="openAdminAgentFormModal()">Agent Form Config</button>
               <button type="button" class="btn secondary" onclick="resetDefaultAgentCreds()">Reset Agent Login</button>
             </div>
@@ -704,6 +704,21 @@
   </div>
 </div>
 
+
+<!-- Agent Board: Pending ID Cards Viewer Modal -->
+<div id="pendingAgentIdCardsModal" class="modal-backdrop">
+  <div class="modal-card" style="max-width:740px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+      <h3 style="margin:0;">Pending Agent ID Cards (<span id="pendingIdCardsModalCount">0</span>)</h3>
+      <button type="button" class="btn secondary" onclick="closeModal('pendingAgentIdCardsModal')">Close</button>
+    </div>
+    <div class="small muted" style="margin-bottom:12px;">
+      Sabhi pending agent ID cards yahan show ho rahe hain. <b>Share</b> button par click karne par agent ke WhatsApp number par ID card link share hoga.
+    </div>
+    <div id="pendingAgentIdCardsList"></div>
+  </div>
+</div>
+
 <!-- Create Agent ID Card Modal -->
 <div id="createAgentModal" class="modal-backdrop">
   <div class="modal-card">
@@ -750,7 +765,6 @@
   <div class="modal-card" style="max-width:840px;">
     <div id="publicBillContent" class="a4-invoice-sheet"></div>
     <div class="actions-row no-print" style="margin-top:12px;">
-      <button type="button" class="btn blue" onclick="window.print()">Print / Save PDF</button>
       <button type="button" class="btn secondary" onclick="closePublicBill()">Close</button>
     </div>
   </div>
@@ -962,8 +976,7 @@
       <div class="full"><label>Narration / Note<input type="text" id="billNote" placeholder="Parts & service warranty note (optional)" /></label></div>
       <input type="hidden" id="billEditIndex" value="-1" />
       <div class="full actions-row">
-        <button type="submit" class="btn green">Save &amp; Preview Bill</button>
-        <button type="button" class="btn blue" onclick="printBillSheet()">Print / Save PDF</button>
+        <button type="submit" class="btn green">Submit &amp; Open Bill</button>
       </div>
     </form>
 
@@ -1861,7 +1874,7 @@ function buildIdCardHtml(ag) {
     "<div style='display:inline-block;margin-top:6px;background:#ffb52e;color:#102b46;padding:2px 10px;border-radius:12px;font-size:11px;font-weight:800;'>AGENT ID CARD</div>" +
     "</div>" +
     "<div style='display:flex;gap:12px;align-items:center;'>" +
-      "<img src='" + photoSrc + "' alt='Agent Photo' style='width:72px;height:72px;object-fit:cover;border-radius:10px;border:2px solid #102b46;flex-shrink:0;' />" +
+      "<img src='' + photoSrc + '' alt='Agent Passport Photo' style='width:74px;height:94px;object-fit:cover;object-position:top center;border-radius:6px;border:2px solid #102b46;flex-shrink:0;background:#e2e8f0;' />" +
       "<div style='font-size:13px;line-height:1.7;min-width:0;word-break:break-word;'>" +
         "<div><b>Agent ID:</b> " + (ag.id || "-") + "</div>" +
         "<div><b>Name:</b> " + (ag.name || "-") + "</div>" +
@@ -1920,10 +1933,12 @@ function getAllRegisteredAgents() {
       id: id || phone,
       name: rec.name || rec.fullName || rec.agentName || "Agent",
       phone: rec.phone || rec.mobile || rec.whatsapp || phone,
+      email: rec.email || "",
       aadhaar: rec.aadhaar || rec.aadhar || "",
       pass: rec.pass || rec.password || "8853086809",
       trade: rec.trade || rec.role || rec.service || "AC, Fridge & Appliance Technician",
       validity: rec.validity || "2027-12-31",
+      photo: rec.photo || "",
       status: rec.status || "Approved"
     });
   }
@@ -1985,6 +2000,58 @@ function updateAgentBoardPendingCount() {
   const el = document.getElementById("agentBoardPendingIdCount");
   if (!el) return;
   el.textContent = String(getPendingAgentIdsList().length);
+}
+
+
+function openPendingAgentIdCardsModal() {
+  const agents = loadJson(KEYS.agents, []);
+  const regs = loadJson("re_agent_registrations_v1", []);
+  const pending = getPendingAgentIdsList().map(function (r) {
+    const matchAg = agents.find(function (a) { return String(a.id).trim() === String(r.id).trim(); }) || {};
+    const matchReg = regs.find(function (x) { return String(x.id).trim() === String(r.id).trim(); }) || {};
+    return Object.assign({}, matchReg, matchAg, r, {
+      photo: r.photo || matchAg.photo || matchReg.photo || ""
+    });
+  });
+
+  const countEl = document.getElementById("pendingIdCardsModalCount");
+  if (countEl) countEl.textContent = String(pending.length);
+  updateAgentBoardPendingCount();
+
+  const listEl = document.getElementById("pendingAgentIdCardsList");
+  if (!listEl) return;
+
+  if (pending.length === 0) {
+    listEl.innerHTML = "<p class='muted small'>Abhi koi pending Agent ID Card nahi hai.</p>";
+  } else {
+    window.__pendingIdCardsCache = pending;
+    listEl.innerHTML = pending.map(function (ag, i) {
+      const cardLink = buildAgentIdCardLink(ag);
+      return "<div class='card' style='margin-bottom:14px;border:1px solid #cbd5e1;'>" +
+        buildIdCardHtml(ag) +
+        "<div style='margin-top:10px;font-size:12px;word-break:break-all;'><b>ID Card Link:</b> <a href='" + cardLink + "' target='_blank'>" + cardLink + "</a></div>" +
+        "<div class='actions-row'>" +
+          "<button type='button' class='btn wa' onclick='sharePendingAgentIdCardByIndex(" + i + ")'>Share</button>" +
+          "<button type='button' class='btn blue' onclick='downloadPendingAgentIdCardByIndex(" + i + ")'>Download ID Card</button>" +
+        "</div>" +
+      "</div>";
+    }).join("");
+  }
+  openModal("pendingAgentIdCardsModal");
+}
+
+function sharePendingAgentIdCardByIndex(idx) {
+  const list = window.__pendingIdCardsCache || [];
+  const ag = list[idx];
+  if (!ag) return;
+  shareIdCardOnWhatsApp(ag);
+}
+
+function downloadPendingAgentIdCardByIndex(idx) {
+  const list = window.__pendingIdCardsCache || [];
+  const ag = list[idx];
+  if (!ag) return;
+  downloadAgentIdCardFile(ag);
 }
 
 function openCreateAgentIdModal() {
@@ -2806,9 +2873,34 @@ function generateBillPreview(e, skipSave) {
   }
 
   const recForView = getActiveBillRecord({ invNo, date, cust, phone, addr, items, amount: totalAmount, note });
+  window.__lastActiveBillRecord = recForView;
   const sheet = document.getElementById("billSheetPreview");
-  sheet.innerHTML = buildBillSheetHtml(recForView);
+  sheet.innerHTML = buildBillSheetHtml(recForView) +
+    '<div class="actions-row no-print" style="margin-top:12px;border-top:1px dashed #cbd5e1;padding-top:10px;">' +
+      '<button type="button" class="btn wa" onclick="shareBillOnWhatsApp()">Share on WhatsApp</button>' +
+    '</div>';
   sheet.classList.remove("hidden");
+  sheet.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function shareBillOnWhatsApp(billObj) {
+  const rec = billObj || window.__lastActiveBillRecord;
+  if (!rec) {
+    alert("Pehle bill submit karein.");
+    return;
+  }
+  const billUrl = buildBillPublicLink(rec);
+  const digits = String(rec.phone || "").replace(/\D/g, "");
+  if (!digits) {
+    alert("Customer mobile number sahi daalein.");
+    return;
+  }
+  const msg = "Radhey Enterprises — Service Bill\n" +
+    "Bill No.: " + (rec.invNo || "-") + "\n" +
+    "Customer: " + (rec.cust || "-") + "\n" +
+    "Amount: ₹" + Number(rec.amount || 0).toFixed(2) + "\n\n" +
+    "Apna bill dekhne ke liye is link par click karein:\n" + billUrl;
+  window.open("https://wa.me/91" + digits.slice(-10) + "?text=" + encodeURIComponent(msg), "_blank");
 }
 
 
