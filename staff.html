@@ -4184,52 +4184,57 @@ window.addEventListener("error", function (ev) {
   };
 
   // Permanent server-side deletion helpers used by the Staff Panel.
-  // Delete only documents matching the selected ID/phone; do not rewrite whole collections.
-  window.radheyDeleteStaffAgent = function (agentId) {
-    if (!db) return Promise.reject(new Error("Firebase Firestore abhi connect nahi hua hai"));
-    var id = String(agentId || "").trim();
-    if (!id) return Promise.reject(new Error("Agent ID nahi mila"));
-    return Promise.all(["agents", "pending_agents"].map(function (collectionName) {
-      return db.collection(collectionName).get().then(function (snap) {
-        var matches = snap.docs.filter(function (doc) {
-          var data = doc.data() || {};
-          return String(doc.id || "").trim() === id ||
-            String(data.id || "").trim() === id ||
-            String(data.agentId || "").trim() === id ||
-            String(data.agentID || "").trim() === id ||
-            String(data.reqId || "").trim() === id ||
-            String(data.registrationId || "").trim() === id;
-        });
-        return Promise.all(matches.map(function (doc) { return doc.ref.delete(); }));
+  // Resolve direct document IDs first, then query legacy documents by stored IDs/phones.
+  function deleteMatchingDocs(collectionName, predicates, directIds) {
+    var col = db.collection(collectionName);
+    var jobs = (directIds || []).filter(Boolean).map(function (id) {
+      return col.doc(String(id)).delete().catch(function (err) {
+        // A missing document is harmless; permission/network failures are not.
+        if (err && (err.code === 'not-found' || /not found/i.test(err.message || ''))) return;
+        throw err;
       });
-    })).then(function () { return true; });
+    });
+    (predicates || []).forEach(function (p) {
+      jobs.push(col.where(p.field, '==', p.value).get().then(function (snap) {
+        return Promise.all(snap.docs.map(function (doc) { return doc.ref.delete(); }));
+      }));
+    });
+    return Promise.all(jobs);
+  }
+
+  window.radheyDeleteStaffAgent = function (agentId) {
+    if (!db) return Promise.reject(new Error('Firebase Firestore connect nahi hai. Page reload karke dobara login karein.'));
+    var id = String(agentId || '').trim();
+    if (!id) return Promise.reject(new Error('Agent ID nahi mila'));
+    var tasks = [];
+    ['agents', 'pending_agents'].forEach(function (collectionName) {
+      tasks.push(deleteMatchingDocs(collectionName, [
+        {field:'id', value:id}, {field:'agentId', value:id}, {field:'agentID', value:id},
+        {field:'reqId', value:id}, {field:'registrationId', value:id}
+      ], [id]));
+    });
+    return Promise.all(tasks).then(function () { return true; });
   };
 
   window.radheyDeleteStaffCustomer = function (customer) {
-    if (!db) return Promise.reject(new Error("Firebase Firestore abhi connect nahi hua hai"));
+    if (!db) return Promise.reject(new Error('Firebase Firestore connect nahi hai. Page reload karke dobara login karein.'));
     customer = customer || {};
-    var phone = String(customer.phone || "").replace(/\D/g, "");
-    var name = String(customer.name || "").trim().toLowerCase();
-    if (!phone && !name) return Promise.reject(new Error("Customer phone/name nahi mila"));
-    function matchesCustomer(data, docId) {
-      data = data || {};
-      var docPhone = String(data.phone || data.mobile || data.mobileNumber || data.customerPhone || data.customerMobile || "").replace(/\D/g, "");
-      var docName = String(data.name || data.customer || data.customerName || data.customer_name || "").trim().toLowerCase();
-      var idPhone = String(docId || "").replace(/\D/g, "");
-      return (!!phone && (docPhone === phone || idPhone === phone)) ||
-        (!phone && !!name && docName === name);
-    }
-    // Customer cards are derived from jobs, but also remove a separately stored
-    // customer profile if this project has one. Only matching documents are deleted.
-    return Promise.all(["jobs", "customers"].map(function (collectionName) {
-      return db.collection(collectionName).get().then(function (snap) {
-        var matches = snap.docs.filter(function (doc) {
-          var data = doc.data() || {};
-          if (collectionName === "jobs" && data.type && String(data.type).toLowerCase() !== "booking") return false;
-          return matchesCustomer(data, doc.id);
-        });
-        return Promise.all(matches.map(function (doc) { return doc.ref.delete(); }));
+    var phone = String(customer.phone || '').replace(/\D/g, '');
+    var last10 = phone.slice(-10);
+    var name = String(customer.name || '').trim();
+    if (!phone && !name) return Promise.reject(new Error('Customer phone/name nahi mila'));
+    var predicates = [];
+    if (phone) {
+      ['phone','mobile','mobileNumber','customerPhone','customerMobile'].forEach(function (field) {
+        predicates.push({field:field, value:phone});
+        if (last10 && last10 !== phone) predicates.push({field:field, value:last10});
       });
+    }
+    if (name) ['name','customer','customerName','customer_name'].forEach(function (field) {
+      predicates.push({field:field, value:name});
+    });
+    return Promise.all(['jobs','customers'].map(function (collectionName) {
+      return deleteMatchingDocs(collectionName, predicates, phone ? [phone, last10] : []);
     })).then(function () { return true; });
   };
 
