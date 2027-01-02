@@ -3968,6 +3968,7 @@ window.addEventListener("error", function (ev) {
     return {
       id: String(raw.bookingId || docId),
       bookingId: String(raw.bookingId || docId),
+      firestoreDocId: String(docId || raw.bookingId || raw.id || ''),
       customer: raw.name || raw.customer || "",
       name: raw.name || raw.customer || "",
       phone: raw.phone || "",
