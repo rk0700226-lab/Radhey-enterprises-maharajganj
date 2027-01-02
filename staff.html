@@ -841,7 +841,16 @@
       <div><label>Create Password *<input type="password" id="regAgPass" required /></label></div>
       <div><label>Role / Trade *<input type="text" id="regAgTrade" value="AC, Fridge &amp; Appliance Technician" required /></label></div>
       <div><label>UPI ID <input type="text" id="regAgUpi" placeholder="agent@upi" /></label></div>
-      <div><label>City / Address <input type="text" id="regAgCity" placeholder="MAHARAJGANJ, UTTAR PRADESH (273303)" /></label></div>
+      <div><label>Pin Code *<input type="text" id="regAgPin" maxlength="6" pattern="[0-9]{6}" placeholder="Jaise: 273303" oninput="autoFillCityStateByPin(this.value)" required /></label><div id="regPinStatus" class="small muted" style="margin-top:3px;"></div></div>
+      <div><label>City (Auto-fill)<input type="text" id="regAgCity" placeholder="Pin code se auto-fill hoga" /></label></div>
+      <div><label>State (Auto-fill)<input type="text" id="regAgState" placeholder="Pin code se auto-fill hoga" /></label></div>
+      <div class="full"><label>Full Address (Manual)<input type="text" id="regAgAddress" placeholder="Ghar/dukaan ka pata manually bharein" /></label></div>
+      <div class="full" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <button type="button" class="btn blue" onclick="captureAgentGpsLocation()">📍 Set My GPS Location</button>
+        <input type="hidden" id="regAgLat" value="" />
+        <input type="hidden" id="regAgLng" value="" />
+        <span id="regGpsStatus" class="small muted">GPS location abhi set nahi hai.</span>
+      </div>
       <div class="full"><label>Small Photo *<input type="file" id="regAgPhotoFile" accept="image/*" onchange="handleRegAgPhotoUpload(this)" required /></label></div>
       <div class="full actions-row">
         <button type="submit" class="btn green">Register Agent</button>
@@ -1359,6 +1368,90 @@ function generateUniqueAgentId(phoneDigits) {
   return candidate;
 }
 
+
+let pinLookupTimer = null;
+function autoFillCityStateByPin(rawPin) {
+  const pin = String(rawPin || "").replace(/\D/g, "").slice(0, 6);
+  const statusEl = document.getElementById("regPinStatus");
+  const cityEl = document.getElementById("regAgCity");
+  const stateEl = document.getElementById("regAgState");
+  if (pin.length < 6) {
+    if (statusEl) statusEl.textContent = pin.length ? "6-digit pin code daalein..." : "";
+    return;
+  }
+  if (statusEl) {
+    statusEl.textContent = "Pin code search ho raha hai...";
+    statusEl.style.color = "#637286";
+  }
+  if (pinLookupTimer) clearTimeout(pinLookupTimer);
+  pinLookupTimer = setTimeout(function () {
+    fetch("https://api.postalpincode.in/pincode/" + encodeURIComponent(pin))
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        const res = Array.isArray(data) ? data[0] : null;
+        const po = (res && res.Status === "Success" && Array.isArray(res.PostOffice) && res.PostOffice[0]) ? res.PostOffice[0] : null;
+        if (po) {
+          const cityVal = po.District || po.Block || po.Name || "";
+          const stateVal = po.State || "";
+          if (cityEl) cityEl.value = cityVal;
+          if (stateEl) stateEl.value = stateVal;
+          if (statusEl) {
+            statusEl.textContent = "Auto-filled: " + cityVal + ", " + stateVal;
+            statusEl.style.color = "#16803c";
+          }
+        } else {
+          if (statusEl) {
+            statusEl.textContent = "Pin code nahi mila. City/State manually bharein.";
+            statusEl.style.color = "#c81e1e";
+          }
+        }
+      })
+      .catch(function () {
+        if (statusEl) {
+          statusEl.textContent = "Auto-fill offline hai. City/State manually bharein.";
+          statusEl.style.color = "#b87900";
+        }
+      });
+  }, 250);
+}
+
+function captureAgentGpsLocation() {
+  const statusEl = document.getElementById("regGpsStatus");
+  const latEl = document.getElementById("regAgLat");
+  const lngEl = document.getElementById("regAgLng");
+  if (!navigator.geolocation) {
+    if (statusEl) {
+      statusEl.textContent = "Is browser mein GPS support nahi hai.";
+      statusEl.style.color = "#c81e1e";
+    }
+    return;
+  }
+  if (statusEl) {
+    statusEl.textContent = "GPS location li ja rahi hai...";
+    statusEl.style.color = "#1769aa";
+  }
+  navigator.geolocation.getCurrentPosition(
+    function (pos) {
+      const lat = pos.coords.latitude.toFixed(6);
+      const lng = pos.coords.longitude.toFixed(6);
+      if (latEl) latEl.value = lat;
+      if (lngEl) lngEl.value = lng;
+      saveJson("re_agent_location_v1", { lat: lat, lng: lng, updatedAt: Date.now() });
+      if (statusEl) {
+        statusEl.textContent = "GPS Set: " + lat + ", " + lng;
+        statusEl.style.color = "#16803c";
+      }
+    },
+    function () {
+      if (statusEl) {
+        statusEl.textContent = "GPS permission deny ya fail ho gayi.";
+        statusEl.style.color = "#c81e1e";
+      }
+    },
+    { enableHighAccuracy: true, timeout: 10000 }
+  );
+}
+
 function submitAgentRegistration(e) {
   try {
     e.preventDefault();
@@ -1412,7 +1505,12 @@ function submitAgentRegistration(e) {
       pass: passVal,
       trade: tradeVal,
       upi: (document.getElementById("regAgUpi")?.value || "").trim(),
+      pin: (document.getElementById("regAgPin")?.value || "").trim(),
       city: (document.getElementById("regAgCity")?.value || "").trim(),
+      state: (document.getElementById("regAgState")?.value || "").trim(),
+      address: (document.getElementById("regAgAddress")?.value || "").trim(),
+      lat: (document.getElementById("regAgLat")?.value || "").trim(),
+      lng: (document.getElementById("regAgLng")?.value || "").trim(),
       validity: "2027-12-31",
       photo: regAgPhotoDataUrl || "",
       createdAt: Date.now(),
@@ -1558,6 +1656,7 @@ function handleAgentLogin(e) {
       setTimeout(function () {
         overlay.classList.add("hidden");
         sessionStorage.setItem(KEYS.agentAuth, "1");
+        sessionStorage.setItem(AGENT_SESSION_KEY, (matchedAg && matchedAg.id) ? String(matchedAg.id).trim() : id);
         sessionStorage.setItem(KEYS.agentLoginAt, new Date().toLocaleString("en-IN"));
         const _agNow = Date.now();
         const _allAg = loadJson(KEYS.agents, []);
@@ -1689,24 +1788,105 @@ function openPendingBookingsBoard() {
   openAgentSectionCard("pending");
 }
 
+function acceptAgentBooking(idx) {
+  const bookings = loadJson(KEYS.bookings, []);
+  const b = bookings[idx];
+  if (!b) return;
+  const ag = getActiveAgentObj();
+  const agId = String(ag.id || "").trim().toUpperCase();
+  if (b.acceptedByAgentId && String(b.acceptedByAgentId).trim().toUpperCase() !== agId && (b.status === "Accepted" || b.status === "Confirmed" || b.status === "Completed")) {
+    alert("Yeh booking kisi aur agent ne accept kar li hai.");
+    closeModal("customerDetailsModal");
+    renderAgentAll();
+    return;
+  }
+  b.status = "Accepted";
+  b.acceptedByAgentId = ag.id;
+  b.assignedAgentId = ag.id;
+  b.acceptedByAgentName = ag.name || "Technician";
+  b.acceptedAt = new Date().toLocaleString("en-IN");
+  saveJson(KEYS.bookings, bookings);
+  serverPutCollection("bookings", bookings);
+  closeModal("customerDetailsModal");
+  renderAgentAll();
+}
+
+function cancelAgentBooking(idx) {
+  const bookings = loadJson(KEYS.bookings, []);
+  const b = bookings[idx];
+  if (!b) return;
+  const ag = getActiveAgentObj();
+  const agId = String(ag.id || "").trim().toUpperCase();
+  const rej = Array.isArray(b.rejectedByAgentIds) ? b.rejectedByAgentIds.slice() : [];
+  if (agId && !rej.map(function (x) { return String(x).trim().toUpperCase(); }).includes(agId)) {
+    rej.push(ag.id);
+  }
+  b.rejectedByAgentIds = rej;
+  if (String(b.acceptedByAgentId || "").trim().toUpperCase() === agId) {
+    delete b.acceptedByAgentId;
+    delete b.acceptedByAgentName;
+    b.status = "Pending";
+  }
+  saveJson(KEYS.bookings, bookings);
+  serverPutCollection("bookings", bookings);
+  closeModal("customerDetailsModal");
+  renderAgentAll();
+}
+
+function rateAgentByCustomer(bookingIdx, stars) {
+  const ratingVal = Math.min(5, Math.max(1, Number(stars) || 5));
+  const bookings = loadJson(KEYS.bookings, []);
+  const b = bookings[bookingIdx];
+  if (!b) return;
+  b.customerRating = ratingVal;
+  saveJson(KEYS.bookings, bookings);
+
+  const targetAgId = String(b.acceptedByAgentId || b.assignedAgentId || "").trim().toUpperCase();
+  if (targetAgId) {
+    const agents = loadJson(KEYS.agents, []);
+    const aIdx = agents.findIndex(function (a) { return String(a.id || "").trim().toUpperCase() === targetAgId; });
+    if (aIdx >= 0) {
+      const prevCount = Number(agents[aIdx].ratingCount || 1);
+      const prevAvg = Number(agents[aIdx].rating || 4.5);
+      const nextAvg = ((prevAvg * prevCount) + ratingVal) / (prevCount + 1);
+      agents[aIdx].rating = Number(nextAvg.toFixed(2));
+      agents[aIdx].ratingCount = prevCount + 1;
+      saveJson(KEYS.agents, agents);
+      serverPutCollection("agents", agents);
+    }
+  }
+  renderAgentAll();
+}
+
 function openCustomerBookingDetails(idx) {
   const bookings = loadJson(KEYS.bookings, []);
   const b = bookings[idx];
   if (!b) return;
+  const ag = getActiveAgentObj();
   const mapUrl = (b.lat && b.lng) ? ("https://maps.google.com/?q=" + b.lat + "," + b.lng) : "";
   const body = document.getElementById("customerDetailsBody");
   if (!body) return;
+  const isAccepted = (b.status === "Accepted" || b.status === "Confirmed");
+  const isDone = (b.status === "Completed");
+  const actionButtons = isDone
+    ? "<span class='badge'>Completed</span>"
+    : (isAccepted
+      ? "<button type='button' class='btn secondary' onclick='cancelAgentBooking(" + idx + ")'>Cancel Booking</button>"
+      : "<button type='button' class='btn green' onclick='acceptAgentBooking(" + idx + ")'>Accept Booking</button>" +
+        "<button type='button' class='btn red' onclick='cancelAgentBooking(" + idx + ")'>Cancel Booking</button>");
   body.innerHTML =
     "<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px;'>" +
-      "<div><b>Booking ID:</b> " + (b.id || "-") + " <span class='badge " + (b.status === "Completed" ? "" : "gold") + "'>" + (b.status || "Pending") + "</span></div>" +
+      "<div><b>Booking ID:</b> " + (b.id || "-") + " <span class='badge " + (isDone ? "" : (isAccepted ? "blue" : "gold")) + "'>" + (b.status || "Pending") + "</span></div>" +
       "<div><b>Customer Name:</b> " + (b.customer || "-") + "</div>" +
       "<div><b>Mobile Number:</b> <a href='tel:" + (b.phone || "") + "'>" + (b.phone || "-") + "</a></div>" +
       "<div><b>Service:</b> " + (b.service || "-") + "</div>" +
       "<div><b>Amount:</b> ₹" + Number(b.amount || 0).toFixed(2) + "</div>" +
       "<div><b>Completion Code:</b> <b>" + (b.code || "-") + "</b></div>" +
-      "<div><b>Address:</b> " + (b.address || "-") + "</div>" +
+      "<div><b>City / Address:</b> " + (b.city || b.address || "-") + "</div>" +
+      "<div><b>Agent Rating:</b> ⭐ " + getAgentRating(ag).toFixed(1) + " / 5</div>" +
       "<div><b>GPS Coordinates:</b> " + ((b.lat && b.lng) ? (b.lat + ", " + b.lng) : "Not shared") + "</div>" +
       (mapUrl ? "<div style='margin-top:8px;'><a class='btn blue' href='" + mapUrl + "' target='_blank'>Open Google Maps</a></div>" : "") +
+      "<div class='actions-row' style='margin-top:12px;'>" + actionButtons + "</div>" +
     "</div>";
   openModal("customerDetailsModal");
 }
@@ -1739,14 +1919,115 @@ function completeAgentBooking(idx) {
   renderAgentAll();
 }
 
+
+
+const AGENT_SESSION_KEY = "re_active_agent_id_v1";
+
+function getActiveAgentObj() {
+  const agents = loadJson(KEYS.agents, []);
+  const agCreds = loadJson(KEYS.agentCreds, { id: "88538086809" });
+  const savedId = String(sessionStorage.getItem(AGENT_SESSION_KEY) || agCreds.id || "").trim().toUpperCase();
+  const hit = agents.find(function (a) {
+    if (!a) return false;
+    const aId = String(a.id || "").trim().toUpperCase();
+    const aPhone10 = String(a.phone || "").replace(/\D/g, "").slice(-10);
+    return (savedId && (aId === savedId || (aPhone10 && aPhone10 === savedId.slice(-10))));
+  });
+  return hit || agents[0] || { id: agCreds.id || "88538086809", name: "Technician", rating: 4.5, city: "Maharajganj" };
+}
+
+function getAgentRating(ag) {
+  const r = Number((ag && ag.rating) || 4.5);
+  return Number.isFinite(r) && r > 0 ? Math.min(5, Math.max(1, r)) : 4.5;
+}
+
+function matchesBookingCity(booking, ag) {
+  const bCity = String((booking && (booking.city || booking.address)) || "").trim().toLowerCase();
+  const aCity = String((ag && (ag.city || ag.address)) || "maharajganj").trim().toLowerCase();
+  if (!bCity) return true;
+  if (aCity && (bCity.includes(aCity) || aCity.includes(bCity))) return true;
+  if (bCity.includes("maharajganj") || bCity.includes("273303") || bCity.includes("gorakhpur road")) return true;
+  return false;
+}
+
+function isBookingVisibleToAgent(booking, ag) {
+  if (!booking || !ag) return false;
+  const agId = String(ag.id || "").trim().toUpperCase();
+  const status = String(booking.status || "Pending");
+  const acceptedBy = String(booking.acceptedByAgentId || booking.assignedAgentId || "").trim().toUpperCase();
+  const rejectedBy = Array.isArray(booking.rejectedByAgentIds)
+    ? booking.rejectedByAgentIds.map(function (x) { return String(x).trim().toUpperCase(); })
+    : [];
+
+  // Once accepted/confirmed by an agent, hide from all other agents
+  if (status === "Accepted" || status === "Confirmed" || status === "Completed") {
+    return acceptedBy === agId;
+  }
+
+  // If this agent cancelled/rejected it, hide from this agent so others see it
+  if (rejectedBy.includes(agId)) return false;
+
+  // Broadcast to all eligible agents matching city & 20km radius (and sorted by agent rating)
+  const cityOk = matchesBookingCity(booking, ag);
+  const radiusOk = isBookingWithin20Km(booking, ag);
+  return cityOk || radiusOk;
+}
+
+const AGENT_RADIUS_KM = 20;
+const MAHARAJGANJ_CENTER = { lat: 27.1456, lng: 83.5621 };
+
+function haversineKm(lat1, lng1, lat2, lng2) {
+  const a = Number(lat1), b = Number(lng1), c = Number(lat2), d = Number(lng2);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || !Number.isFinite(c) || !Number.isFinite(d)) return null;
+  if (a === 0 && b === 0) return null;
+  const toRad = function (deg) { return deg * Math.PI / 180; };
+  const R = 6371;
+  const dLat = toRad(c - a);
+  const dLng = toRad(d - b);
+  const h = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(a)) * Math.cos(toRad(c)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+function getAgentCenterCoords(ag) {
+  if (ag && ag.lat && ag.lng) {
+    return { lat: Number(ag.lat), lng: Number(ag.lng) };
+  }
+  const saved = loadJson("re_agent_location_v1", null);
+  if (saved && saved.lat && saved.lng) {
+    return { lat: Number(saved.lat), lng: Number(saved.lng) };
+  }
+  return MAHARAJGANJ_CENTER;
+}
+
+function isBookingWithin20Km(booking, ag) {
+  if (!booking) return false;
+  const agId = String((ag && ag.id) || "").trim().toUpperCase();
+  if (booking.assignedAgentId && agId && String(booking.assignedAgentId).trim().toUpperCase() === agId) {
+    return true;
+  }
+  const center = getAgentCenterCoords(ag);
+  const dist = haversineKm(center.lat, center.lng, booking.lat, booking.lng);
+  if (dist !== null) {
+    return dist <= AGENT_RADIUS_KM;
+  }
+  const addr = String(booking.address || "").toLowerCase();
+  return !addr || addr.includes("maharajganj") || addr.includes("273303") || addr.includes("gorakhpur road");
+}
+
 function renderAgentAll() {
   const sharePct = Number(localStorage.getItem(KEYS.sharePct) || 70);
   const bookings = loadJson(KEYS.bookings, []);
   const payments = loadJson(KEYS.payments, []);
   const bank = loadJson(KEYS.bank, {});
 
-  const pending = bookings.filter(function (b) { return b.status !== "Completed"; });
-  const done = bookings.filter(function (b) { return b.status === "Completed"; });
+  const activeAgForFilter = getActiveAgentObj();
+  const centerCoords = getAgentCenterCoords(activeAgForFilter);
+
+  const pending = bookings
+    .filter(function (b) { return b.status !== "Completed" && isBookingVisibleToAgent(b, activeAgForFilter); })
+    .sort(function (a, b) { return getAgentRating(activeAgForFilter) - getAgentRating(activeAgForFilter); });
+  const done = bookings.filter(function (b) { return b.status === "Completed" && isBookingVisibleToAgent(b, activeAgForFilter); });
   const totalEarn = done.reduce(function (sum, b) {
     return sum + Math.round((Number(b.amount) || 0) * sharePct / 100);
   }, 0);
@@ -1773,16 +2054,25 @@ function renderAgentAll() {
     : "Bank account not added yet.";
 
   document.getElementById("agentPendingList").innerHTML = pending.length === 0
-    ? "<p class='muted small'>Koi pending booking nahi hai.</p>"
+    ? "<p class='muted small'>Aapke city / 20km ke andar koi pending booking nahi hai.</p>"
     : bookings.map(function (b, idx) {
-        if (b.status === "Completed") return "";
+        if (b.status === "Completed" || !isBookingVisibleToAgent(b, activeAgForFilter)) return "";
         const mapUrl = (b.lat && b.lng) ? ("https://maps.google.com/?q=" + b.lat + "," + b.lng) : "";
+        const dKm = haversineKm(centerCoords.lat, centerCoords.lng, b.lat, b.lng);
+        const distBadge = dKm !== null ? (" <span class='badge blue'>" + dKm.toFixed(1) + " km</span>") : " <span class='badge blue'>City Match</span>";
+        const isAccepted = (b.status === "Accepted" || b.status === "Confirmed");
+        const statusBadge = isAccepted ? "<span class='badge blue'>Accepted</span>" : "<span class='badge gold'>Pending</span>";
+        const acceptCancelBtns = isAccepted
+          ? "<button type='button' class='btn secondary' onclick='cancelAgentBooking(" + idx + ")'>Cancel</button>"
+          : "<button type='button' class='btn green' onclick='acceptAgentBooking(" + idx + ")'>Accept</button>" +
+            "<button type='button' class='btn red' onclick='cancelAgentBooking(" + idx + ")'>Cancel</button>";
         return "<div class='list-item' style='cursor:pointer;' onclick='openCustomerBookingDetails(" + idx + ")'><div>" +
-          "<b>" + b.id + " — " + b.service + "</b> <span class='badge gold'>Pending</span>" +
+          "<b>" + b.id + " — " + b.service + "</b> " + statusBadge + distBadge + " <span class='badge'>⭐ " + getAgentRating(activeAgForFilter).toFixed(1) + "</span>" +
           "<div class='small muted'>Customer: <b>" + b.customer + "</b> (" + b.phone + ") | Amount: ₹" + b.amount + " | Code: <b>" + b.code + "</b></div>" +
           "<div class='small muted'>GPS Location: " + (b.address || "-") + (mapUrl ? (" <a href='" + mapUrl + "' target='_blank' onclick='event.stopPropagation()'>Open Map</a>") : "") + "</div>" +
           "</div><div style='display:flex;gap:6px;align-items:center;flex-wrap:wrap;' onclick='event.stopPropagation()'>" +
           "<button type='button' class='btn secondary' onclick='openCustomerBookingDetails(" + idx + ")'>Customer Details</button>" +
+          acceptCancelBtns +
           "<input type='text' id='codeInput_" + idx + "' placeholder='Booking Code' style='width:120px;margin:0;' />" +
           "<button type='button' class='btn green' onclick='completeAgentBooking(" + idx + ")'>Complete</button>" +
           "</div></div>";
@@ -1790,9 +2080,16 @@ function renderAgentAll() {
 
   document.getElementById("agentCompletedList").innerHTML = done.length === 0
     ? "<p class='muted small'>Abhi koi completed booking nahi hai.</p>"
-    : done.map(function (b) {
+    : bookings.map(function (b, idx) {
+        if (b.status !== "Completed" || !isBookingVisibleToAgent(b, activeAgForFilter)) return "";
+        const curRate = Number(b.customerRating || 0);
         return "<div class='list-item'><div><b>" + b.id + " — " + b.service + "</b> <span class='badge'>Completed</span>" +
-          "<div class='small muted'>" + b.customer + " | ₹" + b.amount + " | " + (b.completedAt || "") + "</div></div></div>";
+          "<div class='small muted'>" + b.customer + " | ₹" + b.amount + " | " + (b.completedAt || "") + "</div>" +
+          "<div class='small' style='margin-top:4px;'>Customer Rating: " +
+          [1,2,3,4,5].map(function (s) {
+            return "<button type='button' class='btn " + (curRate >= s ? "gold" : "secondary") + "' style='padding:3px 7px;font-size:11px;' onclick='rateAgentByCustomer(" + idx + "," + s + ")'>" + s + "★</button>";
+          }).join(" ") +
+          "</div></div></div>";
       }).join("");
 
   document.getElementById("agentPaymentHistoryList").innerHTML = payments.length === 0
