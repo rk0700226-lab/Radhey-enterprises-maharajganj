@@ -322,7 +322,7 @@
   <div class="mode-switch">
     <button type="button" class="mode-btn active" id="btnAgentMode" onclick="switchMode('agent')">Agent Portal</button>
     <button type="button" class="mode-btn" id="btnAdminMode" onclick="switchMode('admin')">Admin Panel</button>
-    <button type="button" class="mode-btn" id="btnSafePageReload" onclick="reloadStaffPage()" title="Page reload karein">🔄 Reload</button>
+    <button type="button" class="mode-btn hidden" id="btnSafePageReload" onclick="reloadStaffPage()" title="Page reload karein">🔄 Reload</button>
   </div>
 
   <nav id="agentNav" class="hidden">
@@ -1181,6 +1181,10 @@ function syncAuthViews() {
     const agDash = document.getElementById("agentDashboard");
     const adLogin = document.getElementById("adminLoginCard");
     const adDash = document.getElementById("adminDashboard");
+    const reloadBtn = document.getElementById("btnSafePageReload");
+
+    // Reload option sirf Agent ya Admin ke successful login ke baad dikhe.
+    if (reloadBtn) reloadBtn.classList.toggle("hidden", !(agAuthed || adAuthed));
 
     if (agNav) agNav.classList.toggle("hidden", !(isAgent && agAuthed));
     if (adNav) adNav.classList.toggle("hidden", !(!isAgent && adAuthed));
