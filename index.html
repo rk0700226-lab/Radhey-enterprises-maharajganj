@@ -1827,14 +1827,16 @@ if (isFirebaseLive && db) {
     if (isAdminLoggedIn) { renderAdminDashboard(); searchByMobileNumber(); }
   });
   db.collection('agents').onSnapshot(function(snap) {
-    if (!snap.empty) {
-      agentsList = snap.docs.map(function(doc) { return doc.data(); });
-      safeSet('radhey_agents_list', agentsList);
-      renderCustomerReviewsAndRatings();
-      updateSelectedAgentUpi();
-      if (isAdminLoggedIn) { renderAdminDashboard(); searchByMobileNumber(); }
-    }
-  });
+    agentsList = snap.docs.map(function(doc) {
+      var data = doc.data() || {};
+      if (!data.id) data.id = doc.id;
+      return data;
+    });
+    safeSet('radhey_agents_list', agentsList);
+    renderCustomerReviewsAndRatings();
+    updateSelectedAgentUpi();
+    if (isAdminLoggedIn) { renderAdminDashboard(); searchByMobileNumber(); }
+  }, function(err) { console.error('Agent list sync failed:', err); });
   db.collection('pending_agents').orderBy('createdAt', 'desc').onSnapshot(function(snap) {
     pendingRegistrations = snap.docs.map(function(doc) { return doc.data(); });
     safeSet('radhey_pending_regs', pendingRegistrations);
@@ -5085,25 +5087,51 @@ function rejectPendingAgent(reqId) {
 
 function deleteApprovedAgent(agentId) {
   if (!isAdminLoggedIn) return;
-  if (!confirm('Kya aap Agent ' + agentId + ' ko delete karna chahte hain?')) return;
-  agentsList = agentsList.filter(function(a) { return a.id !== agentId; });
+  var targetId = String(agentId || '').trim();
+  if (!targetId) return;
+  if (!confirm('Kya aap Agent ' + targetId + ' ko permanently Firebase server se delete karna chahte hain?')) return;
+  agentsList = agentsList.filter(function(a) { return String(a.id || '').trim() !== targetId; });
   safeSet('radhey_agents_list', agentsList);
-  if (isFirebaseLive && db) db.collection('agents').doc(agentId).delete();
-  if (loggedInAgent && loggedInAgent.id === agentId) logoutAgent();
-  renderCustomerReviewsAndRatings();
-  updateSelectedAgentUpi();
-  renderAdminDashboard();
-  searchByMobileNumber();
+  var deleteTask = (isFirebaseLive && db) ? db.collection('agents').doc(targetId).delete() : Promise.resolve();
+  Promise.resolve(deleteTask).then(function() {
+    if (loggedInAgent && String(loggedInAgent.id) === targetId) logoutAgent();
+    renderCustomerReviewsAndRatings();
+    updateSelectedAgentUpi();
+    renderAdminDashboard();
+    searchByMobileNumber();
+    alert('Agent ' + targetId + ' server se delete ho gaya.');
+  }).catch(function(err) {
+    console.error('Agent delete failed:', err);
+    alert('Agent delete nahi hua: ' + (err.message || err.code || 'Firebase permission/network error'));
+  });
 }
 
 function deleteCustomerJob(bookingId) {
   if (!isAdminLoggedIn) return;
-  if (!confirm('Kya aap booking ' + bookingId + ' delete karna chahte hain?')) return;
-  jobsList = jobsList.filter(function(j) { return j.bookingId !== bookingId; });
+  var selected = jobsList.find(function(j) { return String(j.bookingId) === String(bookingId); });
+  if (!selected) return;
+  var customerPhone = String(selected.phone || '').replace(/\D/g, '');
+  var customerName = String(selected.name || '').trim();
+  if (!confirm('Customer ' + (customerName || bookingId) + ' ki saari bookings aur customer details permanently server se delete karni hain? Ye action wapas nahi hoga.')) return;
+  var related = jobsList.filter(function(j) {
+    var p = String(j.phone || '').replace(/\D/g, '');
+    return customerPhone ? p === customerPhone : String(j.bookingId) === String(bookingId);
+  });
+  var ids = related.map(function(j) { return String(j.bookingId); });
+  jobsList = jobsList.filter(function(j) { return ids.indexOf(String(j.bookingId)) < 0; });
   safeSet('radhey_jobs', jobsList);
-  if (isFirebaseLive && db) db.collection('jobs').doc(bookingId).delete();
-  renderAdminDashboard();
-  searchByMobileNumber();
+  var task = Promise.resolve();
+  if (isFirebaseLive && db) {
+    task = Promise.all(ids.map(function(id) { return db.collection('jobs').doc(id).delete(); }));
+  }
+  task.then(function() {
+    renderAdminDashboard();
+    searchByMobileNumber();
+    alert('Customer ki ' + ids.length + ' booking(s) aur unse judi customer details Firebase se delete ho gayi.');
+  }).catch(function(err) {
+    console.error('Customer delete failed:', err);
+    alert('Delete server par complete nahi hua: ' + (err.message || err.code || 'Firebase permission/network error'));
+  });
 }
 
 var currentEditContext = null;
