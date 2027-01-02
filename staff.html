@@ -3044,9 +3044,20 @@ function deleteAdminAgent(idxOrId) {
     const regs = loadJson("re_agent_registrations_v1", []).filter(function (r) { return String(r.id || r.reqId || "").trim() !== agentId; });
     saveJson(KEYS.agents, nextAgents);
     saveJson("re_agent_registrations_v1", regs);
-    adminDeleteMutationVersion++;
-    renderAdminAll();
-    alert("Agent server se permanently delete ho gaya.");
+    // Keep the legacy Realtime Database mirror in sync too; otherwise the
+    // admin login loader can restore the deleted agent from this second backend.
+    var cloudWrites = isServerSyncEnabled() ? Promise.all([
+      serverPutCollection("agents", nextAgents),
+      serverPutCollection("registrations", regs)
+    ]) : Promise.resolve([]);
+    return cloudWrites.then(function (results) {
+      if (isServerSyncEnabled() && results.some(function (ok) { return ok !== true; })) {
+        throw new Error("Realtime Database mirror update failed");
+      }
+      adminDeleteMutationVersion++;
+      renderAdminAll();
+      alert("Agent server se permanently delete ho gaya.");
+    });
   }).catch(function (err) {
     alert("Agent delete nahi hua: " + (err.message || err.code || "Firebase error") + ". Firebase Rules mein delete permission check karein.");
   });
@@ -3111,12 +3122,23 @@ function deleteAdminCustomer(idxOrPhone) {
     saveJson(KEYS.customers, nextCustomers);
     const nextBookings = loadJson(KEYS.bookings, []).filter(function (b) {
       const p = String(b.phone || b.mobile || "").replace(/\D/g, "");
-      return !(phone && p === phone);
+      return !(phone && (p === phone || p.slice(-10) === phone.slice(-10)));
     });
     saveJson(KEYS.bookings, nextBookings);
-    adminDeleteMutationVersion++;
-    renderAdminAll();
-    alert("Customer aur uski server bookings/details delete ho gayi.");
+    // The app has both Firestore and a legacy Realtime Database mirror.
+    // Clear the mirror as well so a reload cannot repopulate deleted records.
+    var cloudWrites = isServerSyncEnabled() ? Promise.all([
+      serverPutCollection("customers", nextCustomers),
+      serverPutCollection("bookings", nextBookings)
+    ]) : Promise.resolve([]);
+    return cloudWrites.then(function (results) {
+      if (isServerSyncEnabled() && results.some(function (ok) { return ok !== true; })) {
+        throw new Error("Realtime Database mirror update failed");
+      }
+      adminDeleteMutationVersion++;
+      renderAdminAll();
+      alert("Customer aur uski server bookings/details delete ho gayi.");
+    });
   }).catch(function (err) {
     alert("Customer server se delete nahi hua: " + (err.message || err.code || "Firebase error") + ". Firebase Rules mein delete permission check karein.");
   });
