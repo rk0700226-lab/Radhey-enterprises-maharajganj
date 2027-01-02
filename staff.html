@@ -3203,11 +3203,29 @@ function deleteAdminBooking(idx) {
   const bookings = loadJson(KEYS.bookings, []);
   const target = bookings[idx];
   if (!target) return;
-  if (!confirm("Kya aap Booking (" + (target.id || "-") + ") ko delete karna chahte hain?")) return;
-  bookings.splice(idx, 1);
-  saveJson(KEYS.bookings, bookings);
-  serverDeleteRecord("bookings", target.id, bookings);
-  renderAdminAll();
+  const bookingId = String(target.bookingId || target.id || "").trim();
+  if (!bookingId) { alert("Booking ID nahi mila, delete nahi kar sakte."); return; }
+  if (!confirm("Kya aap Booking (" + bookingId + ") ko server se permanently delete karna chahte hain?")) return;
+  if (typeof window.radheyDeleteStaffBooking !== "function") {
+    alert("Firebase delete service available nahi hai. Internet/Firebase connection check karein.");
+    return;
+  }
+  window.radheyDeleteStaffBooking(bookingId).then(function () {
+    const latest = loadJson(KEYS.bookings, []);
+    const nextBookings = latest.filter(function (b) {
+      return String(b.bookingId || b.id || "").trim() !== bookingId;
+    });
+    saveJson(KEYS.bookings, nextBookings);
+    // Keep the legacy Realtime Database mirror in sync as well.
+    return serverPutCollection("bookings", nextBookings).then(function (ok) {
+      if (isServerSyncEnabled() && ok !== true) throw new Error("Realtime Database mirror update failed");
+      adminDeleteMutationVersion++;
+      renderAdminAll();
+      alert("Booking server se permanently delete ho gayi.");
+    });
+  }).catch(function (err) {
+    alert("Booking delete nahi hui: " + (err.message || err.code || "Firebase error") + ". Firebase Rules mein delete permission check karein.");
+  });
 }
 function openAddCustomerModal() {
   openModal("addCustomerModal");
@@ -4236,6 +4254,19 @@ window.addEventListener("error", function (ev) {
       ], [id]));
     });
     return Promise.all(tasks).then(function () { return true; });
+  };
+
+  window.radheyDeleteStaffBooking = function (bookingId) {
+    if (!db) return Promise.reject(new Error('Firebase Firestore connect nahi hai. Page reload karke dobara login karein.'));
+    var id = String(bookingId || '').trim();
+    if (!id) return Promise.reject(new Error('Booking ID nahi mila'));
+    var predicates = [
+      { field: 'bookingId', value: id },
+      { field: 'id', value: id }
+    ];
+    return Promise.all(['jobs', 'bookings'].map(function (collectionName) {
+      return deleteMatchingDocs(collectionName, predicates, [id]);
+    })).then(function () { return true; });
   };
 
   window.radheyDeleteStaffCustomer = function (customer) {
