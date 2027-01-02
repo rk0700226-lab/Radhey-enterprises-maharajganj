@@ -6268,6 +6268,8 @@ function submitBooking(e) {
     bookingId: newId,
     type: "Booking",
     status: "Pending",
+    // Four-digit code required by the Agent Panel to complete this booking.
+    completionCode: String(Math.floor(1000 + Math.random() * 9000)),
     assignedAgentId: routing.agentId,
     distanceKm: routing.distanceKm,
     matchedBy: routing.matchedBy,
