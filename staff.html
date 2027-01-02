@@ -559,11 +559,16 @@
       </div>
 
       <div class="card" id="adminSearchSection">
-        <h3>Search Number / Agent / Booking</h3>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <input type="text" id="adminSearchInput" placeholder="Mobile number, Agent ID, ya Booking ID daalein..." oninput="renderAdminAll()" style="flex:1;min-width:220px;" />
-          <button type="button" class="btn secondary" onclick="document.getElementById('adminSearchInput').value='';renderAdminAll();">Clear</button>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h3 style="margin:0;">Search Number / Agent / Booking</h3>
+          <button type="button" class="btn blue" id="btnAdminSearchToggle" onclick="toggleAdminSearchBox()">Search 🔎</button>
         </div>
+        <div id="adminSearchControls" class="hidden" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+          <input type="text" id="adminSearchInput" placeholder="Mobile number, Agent ID, ya Booking ID daalein..." oninput="renderAdminSearchResults()" style="flex:1;min-width:220px;" />
+          <button type="button" class="btn green" onclick="openMatchedSearchDetail()">Open Detail</button>
+          <button type="button" class="btn secondary" onclick="clearAdminSearch()">Clear</button>
+        </div>
+        <div id="adminSearchResults" class="hidden" style="margin-top:10px;"></div>
       </div>
 
       <div class="card" id="adminBoardsCard">
@@ -2026,7 +2031,7 @@ function renderAgentAll() {
 
   const pending = bookings
     .filter(function (b) { return b.status !== "Completed" && isBookingVisibleToAgent(b, activeAgForFilter); })
-    .sort(function (a, b) { return getAgentRating(activeAgForFilter) - getAgentRating(activeAgForFilter); });
+    .sort(function (a, b) { return Number(b.priorityRating || 0) - Number(a.priorityRating || 0); });
   const done = bookings.filter(function (b) { return b.status === "Completed" && isBookingVisibleToAgent(b, activeAgForFilter); });
   const totalEarn = done.reduce(function (sum, b) {
     return sum + Math.round((Number(b.amount) || 0) * sharePct / 100);
@@ -3168,6 +3173,164 @@ function openAdminNotificationsModal() {
   openModal("adminNotificationsModal");
 }
 
+
+function toggleAdminSearchBox(forceOpen) {
+  const ctrl = document.getElementById("adminSearchControls");
+  const res = document.getElementById("adminSearchResults");
+  const inp = document.getElementById("adminSearchInput");
+  if (!ctrl) return;
+  const shouldOpen = (typeof forceOpen === "boolean") ? forceOpen : ctrl.classList.contains("hidden");
+  ctrl.classList.toggle("hidden", !shouldOpen);
+  if (shouldOpen && inp) {
+    inp.focus();
+    renderAdminSearchResults();
+  } else if (!shouldOpen && res) {
+    res.classList.add("hidden");
+  }
+}
+
+function clearAdminSearch() {
+  const inp = document.getElementById("adminSearchInput");
+  const res = document.getElementById("adminSearchResults");
+  if (inp) inp.value = "";
+  if (res) { res.innerHTML = ""; res.classList.add("hidden"); }
+  renderAdminAll();
+}
+
+function findSearchMatches(qRaw) {
+  const q = String(qRaw || "").trim().toLowerCase();
+  const qDigits = q.replace(/\D/g, "");
+  if (!q) return { agents: [], customers: [], bookings: [] };
+
+  const agents = loadJson(KEYS.agents, []);
+  const customers = loadJson(KEYS.customers, []);
+  const bookings = loadJson(KEYS.bookings, []);
+
+  const matchedAgents = agents.map(function (a, idx) {
+    const aId = String(a.id || "").toLowerCase();
+    const aPhone = String(a.phone || "");
+    const aPhoneDigits = aPhone.replace(/\D/g, "");
+    const aName = String(a.name || "").toLowerCase();
+    const hit = aId.includes(q) || aName.includes(q) || (qDigits && aPhoneDigits.includes(qDigits));
+    return hit ? { item: a, idx: idx } : null;
+  }).filter(Boolean);
+
+  const matchedCustomers = customers.map(function (c, idx) {
+    const cPhone = String(c.phone || "");
+    const cPhoneDigits = cPhone.replace(/\D/g, "");
+    const cName = String(c.name || "").toLowerCase();
+    const hit = cName.includes(q) || (qDigits && cPhoneDigits.includes(qDigits));
+    return hit ? { item: c, idx: idx } : null;
+  }).filter(Boolean);
+
+  const matchedBookings = bookings.map(function (b, idx) {
+    const bId = String(b.id || "").toLowerCase();
+    const bPhone = String(b.phone || "");
+    const bPhoneDigits = bPhone.replace(/\D/g, "");
+    const bCust = String(b.customer || "").toLowerCase();
+    const hit = bId.includes(q) || bCust.includes(q) || (qDigits && bPhoneDigits.includes(qDigits));
+    return hit ? { item: b, idx: idx } : null;
+  }).filter(Boolean);
+
+  return { agents: matchedAgents, customers: matchedCustomers, bookings: matchedBookings };
+}
+
+function openAdminCustomerDetail(idx) {
+  const customers = loadJson(KEYS.customers, []);
+  const c = customers[idx];
+  if (!c) return;
+  const body = document.getElementById("customerDetailsBody");
+  if (!body) return;
+  body.innerHTML =
+    "<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px;'>" +
+      "<div style='font-size:16px;font-weight:800;color:var(--navy);margin-bottom:6px;'>Customer Detail</div>" +
+      "<div><b>Name:</b> " + (c.name || "-") + "</div>" +
+      "<div><b>Mobile Number:</b> <a href='tel:" + (c.phone || "") + "'>" + (c.phone || "-") + "</a></div>" +
+      "<div><b>Address:</b> " + (c.address || "-") + "</div>" +
+      "<div class='actions-row' style='margin-top:10px;'>" +
+        "<button type='button' class='btn blue' onclick='closeModal(\"customerDetailsModal\");openCustomerBillByIndex(" + idx + ")'>Show Bill</button>" +
+      "</div>" +
+    "</div>";
+  openModal("customerDetailsModal");
+}
+
+function renderAdminSearchResults() {
+  const inp = document.getElementById("adminSearchInput");
+  const resEl = document.getElementById("adminSearchResults");
+  if (!inp || !resEl) return;
+  const q = inp.value.trim();
+  if (!q) {
+    resEl.innerHTML = "";
+    resEl.classList.add("hidden");
+    renderAdminAll();
+    return;
+  }
+  const matches = findSearchMatches(q);
+  const parts = [];
+
+  matches.agents.forEach(function (m) {
+    const a = m.item;
+    parts.push(
+      "<div class='list-item' style='cursor:pointer;' onclick='openAdminAgentProfile(" + m.idx + ")'>" +
+        "<div><b>Agent: " + (a.name || "-") + "</b> <span class='badge blue'>ID: " + (a.id || "-") + "</span>" +
+        "<div class='small muted'>Phone: " + (a.phone || "-") + " | Status: " + (a.status || "Pending") + "</div></div>" +
+        "<button type='button' class='btn blue' onclick='event.stopPropagation();openAdminAgentProfile(" + m.idx + ")'>Open Profile</button>" +
+      "</div>"
+    );
+  });
+
+  matches.customers.forEach(function (m) {
+    const c = m.item;
+    parts.push(
+      "<div class='list-item' style='cursor:pointer;' onclick='openAdminCustomerDetail(" + m.idx + ")'>" +
+        "<div><b>Customer: " + (c.name || "-") + "</b> <span class='badge'>Mobile: " + (c.phone || "-") + "</span>" +
+        "<div class='small muted'>Address: " + (c.address || "-") + "</div></div>" +
+        "<button type='button' class='btn green' onclick='event.stopPropagation();openAdminCustomerDetail(" + m.idx + ")'>Open Detail</button>" +
+      "</div>"
+    );
+  });
+
+  matches.bookings.forEach(function (m) {
+    const b = m.item;
+    parts.push(
+      "<div class='list-item' style='cursor:pointer;' onclick='openCustomerBookingDetails(" + m.idx + ")'>" +
+        "<div><b>Booking: " + (b.id || "-") + "</b> — " + (b.service || "-") +
+        "<div class='small muted'>Customer: " + (b.customer || "-") + " (" + (b.phone || "-") + ") | ₹" + (b.amount || 0) + "</div></div>" +
+        "<button type='button' class='btn secondary' onclick='event.stopPropagation();openCustomerBookingDetails(" + m.idx + ")'>Open Booking</button>" +
+      "</div>"
+    );
+  });
+
+  resEl.innerHTML = parts.length
+    ? parts.join("")
+    : "<p class='muted small'>Is number ya ID se koi agent/customer/booking nahi mila.</p>";
+  resEl.classList.remove("hidden");
+  renderAdminAll();
+}
+
+function openMatchedSearchDetail() {
+  const inp = document.getElementById("adminSearchInput");
+  const q = inp ? inp.value.trim() : "";
+  if (!q) {
+    toggleAdminSearchBox(true);
+    return;
+  }
+  const matches = findSearchMatches(q);
+  if (matches.agents.length > 0) {
+    openAdminAgentProfile(matches.agents[0].idx);
+    return;
+  }
+  if (matches.customers.length > 0) {
+    openAdminCustomerDetail(matches.customers[0].idx);
+    return;
+  }
+  if (matches.bookings.length > 0) {
+    openCustomerBookingDetails(matches.bookings[0].idx);
+    return;
+  }
+  alert("Is number ya ID se koi record nahi mila.");
+}
+
 function renderAdminAll() {
   const searchEl = document.getElementById("adminSearchInput");
   const q = (searchEl ? searchEl.value : "").trim().toLowerCase();
@@ -3757,12 +3920,13 @@ document.addEventListener("DOMContentLoaded", function () {
   checkPublicBillLink();
 });
 document.addEventListener("click", function (ev) {
-  const target = ev.target && ev.target.closest ? ev.target.closest("#btnAgentMode, #btnAdminMode, #btnAdminNotifications") : null;
+  const target = ev.target && ev.target.closest ? ev.target.closest("#btnAgentMode, #btnAdminMode, #btnAdminNotifications, #btnAdminSearchToggle") : null;
   if (!target) return;
   ev.preventDefault();
   if (target.id === "btnAgentMode") switchMode("agent");
   else if (target.id === "btnAdminMode") switchMode("admin");
   else if (target.id === "btnAdminNotifications") openAdminNotificationsModal();
+  else if (target.id === "btnAdminSearchToggle") toggleAdminSearchBox();
 }, true);
 
 window.addEventListener("error", function (ev) {
