@@ -322,6 +322,7 @@
   <div class="mode-switch">
     <button type="button" class="mode-btn active" id="btnAgentMode" onclick="switchMode('agent')">Agent Portal</button>
     <button type="button" class="mode-btn" id="btnAdminMode" onclick="switchMode('admin')">Admin Panel</button>
+    <button type="button" class="mode-btn" id="btnSafePageReload" onclick="reloadStaffPage()" title="Page reload karein">🔄 Reload</button>
   </div>
 
   <nav id="agentNav" class="hidden">
@@ -1692,6 +1693,14 @@ function handleAgentLogin(e) {
   }, intervalMs);
 }
 
+function reloadStaffPage() {
+  // Auth flags are stored in sessionStorage and intentionally survive a page reload.
+  // Clear pending away-logout timer so refresh is not mistaken for leaving the portal.
+  if (typeof clearAwayLogoutTimer === "function") clearAwayLogoutTimer();
+  sessionStorage.setItem("radhey_staff_manual_reload", "1");
+  window.location.reload();
+}
+
 function logoutAgent() {
   sessionStorage.removeItem(KEYS.agentAuth);
   syncAuthViews();
@@ -2947,19 +2956,20 @@ function approveAdminAgent(idx) {
   renderAdminAll();
 }
 
-async function deleteAdminAgent(idx) {
+function deleteAdminAgent(idx) {
   const agents = loadJson(KEYS.agents, []);
   const target = agents[idx];
   if (!target) return;
-  if (!confirm("Kya aap Agent (" + (target.id || "-") + " - " + (target.name || "") + ") ko Firestore se permanently delete karna chahte hain?")) return;
-  try {
-    if (!window.radheyDeleteStaffAgent) throw new Error("Firestore connection abhi ready nahi hai. Page reload karke dobara try karein.");
-    await window.radheyDeleteStaffAgent(target.id, target.phone || "");
-    alert("Agent Firestore se delete ho gaya.");
-  } catch (err) {
-    console.error("Firestore agent delete failed:", err);
-    alert("Agent delete nahi hua: " + (err.code ? err.code + " — " : "") + (err.message || err));
-  }
+  if (!confirm("Kya aap Agent ID (" + (target.id || "-") + " - " + (target.name || "") + ") ko permanent delete karna chahte hain?")) return;
+  agents.splice(idx, 1);
+  saveJson(KEYS.agents, agents);
+  const regs = loadJson("re_agent_registrations_v1", []).filter(function (r) {
+    return String(r.id || "").trim() !== String(target.id || "").trim();
+  });
+  saveJson("re_agent_registrations_v1", regs);
+  serverDeleteRecord("agents", target.id, agents);
+  serverPutCollection("registrations", regs);
+  renderAdminAll();
 }
 
 
@@ -3000,20 +3010,15 @@ function openCustomerBillByIndex(idx) {
   });
 }
 
-async function deleteAdminCustomer(idx) {
+function deleteAdminCustomer(idx) {
   const customers = loadJson(KEYS.customers, []);
   const target = customers[idx];
   if (!target) return;
-  const phone = String(target.phone || "").replace(/\D/g, "").slice(-10);
-  if (!confirm("Kya aap Customer (" + (target.name || "-") + " - " + (target.phone || "") + ") aur uski sabhi bookings ko Firestore se permanently delete karna chahte hain?")) return;
-  try {
-    if (!window.radheyDeleteStaffCustomer) throw new Error("Firestore connection abhi ready nahi hai. Page reload karke dobara try karein.");
-    await window.radheyDeleteStaffCustomer(target.phone || "", target.name || "");
-    alert("Customer ki Firestore bookings delete ho gayi hain.");
-  } catch (err) {
-    console.error("Firestore customer delete failed:", err);
-    alert("Customer delete nahi hua: " + (err.code ? err.code + " — " : "") + (err.message || err));
-  }
+  if (!confirm("Kya aap Customer (" + (target.name || "-") + " - " + (target.phone || "") + ") ko delete karna chahte hain?")) return;
+  customers.splice(idx, 1);
+  saveJson(KEYS.customers, customers);
+  serverDeleteRecord("customers", target.phone || target.name, customers);
+  renderAdminAll();
 }
 
 function saveAdminCommission(e) {
@@ -3869,6 +3874,7 @@ function clearAwayLogoutTimer() {
 
 function performAutoLogoutIfAway() {
   awayLogoutTimer = null;
+  if (sessionStorage.getItem("radhey_staff_manual_reload") === "1") return;
   if (!isAnyStaffLoggedIn()) return;
   const isHidden = document.hidden || document.visibilityState === "hidden";
   const isBlurred = typeof document.hasFocus === "function" ? !document.hasFocus() : false;
@@ -3904,9 +3910,6 @@ function bindAwayAutoLogout() {
       clearAwayLogoutTimer();
     }
   });
-  window.addEventListener("pagehide", function () {
-    scheduleAwayLogoutTimer();
-  });
 }
 
 function updateTopLiveClock() {
@@ -3920,6 +3923,7 @@ function updateTopLiveClock() {
 
 document.addEventListener("DOMContentLoaded", function () {
   initDefaults();
+  sessionStorage.removeItem("radhey_staff_manual_reload");
   const btnAgent = document.getElementById("btnAgentMode");
   const btnAdmin = document.getElementById("btnAdminMode");
   if (btnAgent) btnAgent.onclick = function (e) { e.preventDefault(); switchMode("agent"); };
@@ -4047,71 +4051,6 @@ window.addEventListener("error", function (ev) {
     if (sessionStorage.getItem(KEYS.agentAuth) === '1') renderAgentAll();
     if (sessionStorage.getItem(KEYS.adminAuth) === '1') renderAdminAll();
   }
-
-
-  // Admin delete actions use the same Firestore database as the live staff sync.
-  window.radheyDeleteStaffAgent = function (agentId, phone) {
-    if (!db) return Promise.reject(new Error("Firestore database initialize nahi hua."));
-    var id = String(agentId || "").trim();
-    var phone10 = String(phone || "").replace(/\D/g, "").slice(-10);
-    return db.collection("agents").get().then(function (snap) {
-      var matches = snap.docs.filter(function (doc) {
-        var d = doc.data() || {};
-        var dPhone = String(d.phone || d.mobile || "").replace(/\D/g, "").slice(-10);
-        return (id && (doc.id === id || String(d.id || d.agentId || "") === id)) ||
-               (phone10 && dPhone === phone10);
-      });
-      if (!matches.length) throw new Error("Agent ka record Firestore agents collection mein nahi mila.");
-      var batch = db.batch();
-      matches.forEach(function (doc) { batch.delete(doc.ref); });
-      return batch.commit().then(function () { return db.collection("agents").get(); }).then(function (check) {
-        var remains = check.docs.some(function (doc) {
-          var d = doc.data() || {};
-          var dPhone = String(d.phone || d.mobile || "").replace(/\D/g, "").slice(-10);
-          return (id && (doc.id === id || String(d.id || d.agentId || "") === id)) ||
-                 (phone10 && dPhone === phone10);
-        });
-        if (remains) throw new Error("Firestore ne deletion confirm nahi kiya.");
-        syncAgents(check.docs);
-        return true;
-      });
-    });
-  };
-
-  window.radheyDeleteStaffCustomer = function (phone, name) {
-    if (!db) return Promise.reject(new Error("Firestore database initialize nahi hua."));
-    var phone10 = String(phone || "").replace(/\D/g, "").slice(-10);
-    var cleanName = String(name || "").trim().toLowerCase();
-    if (!phone10 && !cleanName) return Promise.reject(new Error("Customer phone/name nahi mila."));
-    return db.collection("jobs").get().then(function (snap) {
-      var matches = snap.docs.filter(function (doc) {
-        var d = doc.data() || {};
-        var dPhone = String(d.phone || d.mobile || d.mobileNumber || "").replace(/\D/g, "").slice(-10);
-        var dName = String(d.name || d.customer || "").trim().toLowerCase();
-        return (phone10 && dPhone === phone10) || (!phone10 && cleanName && dName === cleanName);
-      });
-      if (!matches.length) throw new Error("Customer ki booking Firestore jobs collection mein nahi mili.");
-      var chunks = [];
-      for (var i = 0; i < matches.length; i += 400) chunks.push(matches.slice(i, i + 400));
-      return chunks.reduce(function (p, chunk) {
-        return p.then(function () {
-          var batch = db.batch();
-          chunk.forEach(function (doc) { batch.delete(doc.ref); });
-          return batch.commit();
-        });
-      }, Promise.resolve()).then(function () { return db.collection("jobs").get(); }).then(function (check) {
-        var remains = check.docs.some(function (doc) {
-          var d = doc.data() || {};
-          var dPhone = String(d.phone || d.mobile || d.mobileNumber || "").replace(/\D/g, "").slice(-10);
-          var dName = String(d.name || d.customer || "").trim().toLowerCase();
-          return (phone10 && dPhone === phone10) || (!phone10 && cleanName && dName === cleanName);
-        });
-        if (remains) throw new Error("Customer ke kuch records abhi bhi Firestore mein hain.");
-        mergeBookings(check.docs);
-        return true;
-      });
-    });
-  };
 
   window.radheyPersistStaffBooking = function (booking) {
     if (!db || !booking) return;
