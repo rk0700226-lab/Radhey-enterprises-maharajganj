@@ -3431,39 +3431,44 @@ function renderAdminSearchResults() {
   matches.agents.forEach(function (m) {
     const a = m.item;
     parts.push(
-      "<div class='list-item' style='cursor:pointer;' onclick='openAdminAgentProfile(" + m.idx + ")'>" +
+      "<div class='list-item' style='display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;'>" +
         "<div><b>Agent: " + (a.name || "-") + "</b> <span class='badge blue'>ID: " + (a.id || "-") + "</span>" +
         "<div class='small muted'>Phone: " + (a.phone || "-") + " | Status: " + (a.status || "Pending") + "</div></div>" +
-        "<button type='button' class='btn blue' onclick='event.stopPropagation();openAdminAgentProfile(" + m.idx + ")'>Open Profile</button>" +
-      "</div>"
+        "<div class='actions-row'>" +
+          "<button type='button' class='btn blue' title='Agent Profile' onclick='openAdminAgentProfile(" + m.idx + ")'>👤 Profile</button>" +
+          "<button type='button' class='btn red' title='Delete Agent' onclick='deleteAdminAgent(" + m.idx + ")'>🗑️ Delete</button>" +
+        "</div></div>"
     );
   });
 
   matches.customers.forEach(function (m) {
     const c = m.item;
     parts.push(
-      "<div class='list-item' style='cursor:pointer;' onclick='openAdminCustomerDetail(" + m.idx + ")'>" +
+      "<div class='list-item' style='display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;'>" +
         "<div><b>Customer: " + (c.name || "-") + "</b> <span class='badge'>Mobile: " + (c.phone || "-") + "</span>" +
         "<div class='small muted'>Address: " + (c.address || "-") + "</div></div>" +
-        "<button type='button' class='btn green' onclick='event.stopPropagation();openAdminCustomerDetail(" + m.idx + ")'>Open Detail</button>" +
-      "</div>"
+        "<div class='actions-row'>" +
+          "<button type='button' class='btn blue' title='Customer Profile' onclick='openAdminCustomerDetail(" + m.idx + ")'>👤 Profile</button>" +
+          "<button type='button' class='btn red' title='Delete Customer' onclick='deleteAdminCustomer(" + m.idx + ")'>🗑️ Delete</button>" +
+        "</div></div>"
     );
   });
 
   matches.bookings.forEach(function (m) {
     const b = m.item;
     parts.push(
-      "<div class='list-item' style='cursor:pointer;' onclick='openCustomerBookingDetails(" + m.idx + ")'>" +
+      "<div class='list-item' style='display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;'>" +
         "<div><b>Booking: " + (b.id || "-") + "</b> — " + (b.service || "-") +
         "<div class='small muted'>Customer: " + (b.customer || "-") + " (" + (b.phone || "-") + ") | ₹" + (b.amount || 0) + "</div></div>" +
-        "<button type='button' class='btn secondary' onclick='event.stopPropagation();openCustomerBookingDetails(" + m.idx + ")'>Open Booking</button>" +
-      "</div>"
+        "<div class='actions-row'>" +
+          "<button type='button' class='btn blue' title='Booking Details' onclick='openCustomerBookingDetails(" + m.idx + ")'>👤 Profile</button>" +
+          "<button type='button' class='btn red' title='Delete Booking' onclick='deleteAdminBooking(" + m.idx + ")'>🗑️ Delete</button>" +
+        "</div></div>"
     );
   });
 
-  resEl.innerHTML = parts.length
-    ? parts.join("")
-    : "<p class='muted small'>Is number ya ID se koi agent/customer/booking nahi mila.</p>";
+  resEl.innerHTML = parts.length ? parts.join("") :
+    "<p class='muted small'>Is number ya ID se koi agent/customer/booking nahi mila.</p>";
   resEl.classList.remove("hidden");
   renderAdminAll();
 }
