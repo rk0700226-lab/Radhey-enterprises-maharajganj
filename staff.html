@@ -1008,6 +1008,8 @@
   </div>
 </div>
 
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
 const KEYS = {
   adminCreds: "re_admin_creds_v1",
@@ -1812,6 +1814,7 @@ function acceptAgentBooking(idx) {
   b.acceptedAt = new Date().toLocaleString("en-IN");
   saveJson(KEYS.bookings, bookings);
   serverPutCollection("bookings", bookings);
+  if (typeof window.radheyPersistStaffBooking === "function") window.radheyPersistStaffBooking(b);
   closeModal("customerDetailsModal");
   renderAgentAll();
 }
@@ -1834,6 +1837,7 @@ function cancelAgentBooking(idx) {
   }
   saveJson(KEYS.bookings, bookings);
   serverPutCollection("bookings", bookings);
+  if (typeof window.radheyPersistStaffBooking === "function") window.radheyPersistStaffBooking(b);
   closeModal("customerDetailsModal");
   renderAgentAll();
 }
@@ -1909,6 +1913,7 @@ function completeAgentBooking(idx) {
   b.status = "Completed";
   b.completedAt = new Date().toLocaleString("en-IN");
   saveJson(KEYS.bookings, bookings);
+  if (typeof window.radheyPersistStaffBooking === "function") window.radheyPersistStaffBooking(b);
 
   const sharePct = Number(localStorage.getItem(KEYS.sharePct) || 70);
   const payout = Math.round((Number(b.amount) || 0) * sharePct / 100);
@@ -1959,10 +1964,14 @@ function isBookingVisibleToAgent(booking, ag) {
   if (!booking || !ag) return false;
   const agId = String(ag.id || "").trim().toUpperCase();
   const status = String(booking.status || "Pending");
+  const assignedTo = String(booking.assignedAgentId || "").trim().toUpperCase();
   const acceptedBy = String(booking.acceptedByAgentId || booking.assignedAgentId || "").trim().toUpperCase();
   const rejectedBy = Array.isArray(booking.rejectedByAgentIds)
     ? booking.rejectedByAgentIds.map(function (x) { return String(x).trim().toUpperCase(); })
     : [];
+
+  // Customer-portal bookings explicitly assigned to an agent are shown to that agent only.
+  if (assignedTo) return assignedTo === agId;
 
   // Once accepted/confirmed by an agent, hide from all other agents
   if (status === "Accepted" || status === "Confirmed" || status === "Completed") {
@@ -3933,5 +3942,169 @@ window.addEventListener("error", function (ev) {
   console.warn("Handled UI error:", ev && ev.message ? ev.message : ev);
 });
 </script>
+
+<!-- Shared Firestore sync: Customer portal jobs + agents -> Staff Agent/Admin panels -->
+<script>
+(function () {
+  "use strict";
+  var config = {
+    apiKey: "AIzaSyC_9Ac0tS24ht1vyku8KnF2ajds91aMMFM",
+    authDomain: "radhey-enterprises.firebaseapp.com",
+    projectId: "radhey-enterprises",
+    storageBucket: "radhey-enterprises.firebasestorage.app",
+    messagingSenderId: "731949939122",
+    appId: "1:731949939122:web:744928bba21a4d54e10cab",
+    measurementId: "G-9R0YMB5C9C"
+  };
+  var db = null;
+  var started = false;
+
+  function normalizeBooking(raw, docId) {
+    raw = raw || {};
+    var gps = String(raw.gps || "");
+    var match = gps.match(/(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)/);
+    var sourceStatus = String(raw.status || "Pending");
+    var status = sourceStatus === "Complete" ? "Completed" : sourceStatus;
+    return {
+      id: String(raw.bookingId || docId),
+      bookingId: String(raw.bookingId || docId),
+      customer: raw.name || raw.customer || "",
+      name: raw.name || raw.customer || "",
+      phone: raw.phone || "",
+      service: raw.service || "",
+      status: status,
+      code: raw.completionCode || raw.code || "",
+      amount: Number(raw.amount || raw.paidAmount || 0),
+      address: raw.address || "",
+      city: raw.city || raw.district || "Maharajganj",
+      lat: match ? match[1] : (raw.lat || ""),
+      lng: match ? match[2] : (raw.lng || ""),
+      gps: raw.gps || "",
+      details: raw.details || "",
+      photo: raw.photo || "",
+      assignedAgentId: raw.assignedAgentId || "",
+      acceptedByAgentId: raw.acceptedByAgentId || "",
+      rejectedByAgentIds: Array.isArray(raw.rejectedByAgentIds) ? raw.rejectedByAgentIds : [],
+      createdAt: Number(raw.createdAt || Date.now()),
+      source: "customer-portal"
+    };
+  }
+
+  function mergeBookings(snapshot) {
+    var current = loadJson(KEYS.bookings, []);
+    if (!Array.isArray(current)) current = [];
+    var byId = Object.create(null);
+    current.forEach(function (b) {
+      if (b && (b.id || b.bookingId)) byId[String(b.id || b.bookingId)] = b;
+    });
+    snapshot.forEach(function (doc) {
+      var raw = doc.data() || {};
+      if (raw.type && String(raw.type).toLowerCase() !== "booking") return;
+      var incoming = normalizeBooking(raw, doc.id);
+      var old = byId[incoming.id] || {};
+      // Firestore remains the source of truth for customer fields and assignment.
+      byId[incoming.id] = Object.assign({}, old, incoming, {
+        customer: incoming.customer || old.customer || "",
+        name: incoming.name || old.name || "",
+        phone: incoming.phone || old.phone || "",
+        service: incoming.service || old.service || "",
+        address: incoming.address || old.address || "",
+        assignedAgentId: incoming.assignedAgentId || old.assignedAgentId || ""
+      });
+    });
+    var merged = Object.keys(byId).map(function (id) { return byId[id]; });
+    merged.sort(function (a, b) { return Number(b.createdAt || 0) - Number(a.createdAt || 0); });
+    saveJson(KEYS.bookings, merged);
+
+    var customers = loadJson(KEYS.customers, []);
+    if (!Array.isArray(customers)) customers = [];
+    merged.forEach(function (b) {
+      var phone = String(b.phone || "").replace(/\D/g, "");
+      if (!phone) return;
+      var found = customers.find(function (c) { return String(c.phone || c.mobile || "").replace(/\D/g, "") === phone; });
+      if (found) { found.name = b.customer || found.name; found.address = b.address || found.address; }
+      else customers.push({ name: b.customer || b.name || "", phone: b.phone, address: b.address || "" });
+    });
+    saveJson(KEYS.customers, customers);
+    if (sessionStorage.getItem(KEYS.agentAuth) === "1") renderAgentAll();
+    if (sessionStorage.getItem(KEYS.adminAuth) === "1") renderAdminAll();
+  }
+
+  function syncAgents(snapshot) {
+    var current = loadJson(KEYS.agents, []);
+    if (!Array.isArray(current)) current = [];
+    var byId = Object.create(null);
+    current.forEach(function (a) { if (a && a.id) byId[String(a.id).toUpperCase()] = a; });
+    snapshot.forEach(function (doc) {
+      var raw = doc.data() || {};
+      var id = String(raw.id || doc.id || "").trim();
+      if (!id) return;
+      var key = id.toUpperCase();
+      var old = byId[key] || {};
+      byId[key] = Object.assign({}, old, {
+        id: id,
+        name: raw.name || old.name || "",
+        phone: raw.phone || old.phone || "",
+        pass: raw.password || raw.pass || old.pass || "",
+        password: raw.password || raw.pass || old.password || "",
+        upi: raw.upi || old.upi || "",
+        photo: raw.photo || old.photo || "",
+        city: raw.city || raw.district || old.city || "Maharajganj",
+        address: raw.address || old.address || "",
+        pincode: raw.pincode || raw.pincode || old.pincode || "",
+        state: raw.state || old.state || "Uttar Pradesh",
+        trade: raw.workType || raw.services || raw.trade || old.trade || "",
+        status: raw.blocked ? "Blocked" : (raw.status || old.status || "Approved")
+      });
+    });
+    saveJson(KEYS.agents, Object.keys(byId).map(function (k) { return byId[k]; }));
+    if (sessionStorage.getItem(KEYS.agentAuth) === "1") renderAgentAll();
+    if (sessionStorage.getItem(KEYS.adminAuth) === "1") renderAdminAll();
+  }
+
+  window.radheyPersistStaffBooking = function (booking) {
+    if (!db || !booking) return;
+    var id = String(booking.bookingId || booking.id || "");
+    if (!id) return;
+    var payload = {
+      bookingId: id,
+      type: "Booking",
+      status: booking.status === "Completed" ? "Complete" : (booking.status || "Pending"),
+      assignedAgentId: booking.assignedAgentId || "",
+      acceptedByAgentId: booking.acceptedByAgentId || "",
+      rejectedByAgentIds: Array.isArray(booking.rejectedByAgentIds) ? booking.rejectedByAgentIds : [],
+      amount: Number(booking.amount || 0),
+      completionCode: booking.code || "",
+      completedAt: booking.completedAt || "",
+      updatedAt: Date.now()
+    };
+    db.collection("jobs").doc(id).set(payload, { merge: true }).catch(function (err) {
+      console.error("Booking update could not be saved to Firestore:", err);
+    });
+  };
+
+  function start() {
+    if (started || !window.firebase || typeof KEYS === "undefined") return;
+    started = true;
+    try {
+      try { db = firebase.app().firestore(); }
+      catch (e) { db = firebase.initializeApp(config, "RadheyStaffSharedSync").firestore(); }
+      db.collection("jobs").onSnapshot(function (snap) { mergeBookings(snap.docs); }, function (err) {
+        console.error("Radhey jobs sync error:", err);
+        var el = document.getElementById("adminBoardSyncStatus");
+        if (el) el.textContent = "Firestore booking sync error: " + (err.code || err.message || "permission denied");
+      });
+      db.collection("agents").onSnapshot(function (snap) { syncAgents(snap.docs); }, function (err) {
+        console.error("Radhey agents sync error:", err);
+      });
+    } catch (err) {
+      console.error("Radhey Firestore sync could not start:", err);
+    }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+})();
+</script>
+
 </body>
 </html>
