@@ -490,7 +490,7 @@
         <div>
           <span class="badge purple" style="margin-bottom:4px;">MASTER ADMIN PANEL</span>
           <h2 style="margin:0;">Master Admin Dashboard — Radhey Enterprises</h2>
-          <div class="small muted">Maharajganj Main Market, Gorakhpur Road, 273303 • Mob: 9956892916, 9956892918</div>
+          <div class="small muted">Maharajganj Main Market, Gorakhpur Road, 273303 • Mob: 9956892916</div>
           <div class="small muted" id="adminSessionMeta"></div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -3211,6 +3211,8 @@ function getActiveBillRecord(base) {
   const agCreds = loadJson(KEYS.agentCreds, { id: "88538086809" });
   const isAdmin = sessionStorage.getItem(KEYS.adminAuth) === "1";
   const foundAg = agents.find(function (a) { return String(a.id).trim() === String(agCreds.id).trim(); }) || agents[0] || {};
+  const resolvedAgentId = base.agentId || (isAdmin ? "ADMIN" : (foundAg.id || agCreds.id || "88538086809"));
+  const resolvedAgentName = base.agentName || (isAdmin ? "Radhey Enterprises" : (foundAg.name || "Technician"));
   return {
     invNo: base.invNo || "RE-INV-101",
     date: base.date || new Date().toISOString().split("T")[0],
@@ -3220,8 +3222,13 @@ function getActiveBillRecord(base) {
     items: Array.isArray(base.items) ? base.items : [],
     amount: Number(base.amount || 0),
     note: base.note || "",
-    agentId: base.agentId || (isAdmin ? "9956892916" : (foundAg.id || agCreds.id || "88538086809")),
-    agentName: base.agentName || (isAdmin ? "Admin (Radhey Enterprises)" : (foundAg.name || "Technician"))
+    agentId: resolvedAgentId,
+    agentName: resolvedAgentName,
+    companyName: "RADHEY ENTERPRISES",
+    companyAddress: "Maharajganj Main Market, Gorakhpur Road, 273303 (U.P.)",
+    companyPhones: "9956892916",
+    companyUdyam: "UDYAM-UP-51-0054521",
+    companyUpi: "9956892916"
   };
 }
 
@@ -3273,9 +3280,14 @@ function buildBillSheetHtml(rec) {
   }).join("");
   const billUrl = buildBillPublicLink(rec);
 
+  const compName = rec.companyName || "RADHEY ENTERPRISES";
+  const compAddr = rec.companyAddress || "Maharajganj Main Market, Gorakhpur Road, 273303 (U.P.)";
+  const compPhones = rec.companyPhones || "9956892916";
+  const compUdyam = rec.companyUdyam || "UDYAM-UP-51-0054521";
+  const compUpi = rec.companyUpi || "9956892916";
   return '<div class="pv-header-center">' +
-      '<div class="pv-comp-name">RADHEY ENTERPRISES</div>' +
-      '<div class="pv-comp-sub">Maharajganj Main Market, Gorakhpur Road, 273303 (U.P.)<br>Mob: 9956892916, 9956892918</div>' +
+      '<div class="pv-comp-name">' + compName + '</div>' +
+      '<div class="pv-comp-sub">' + compAddr + '<br>Mob: ' + compPhones + ' | UDYAM: ' + compUdyam + '</div>' +
       '<div class="pv-doc-title">SERVICE BILL / INVOICE</div>' +
     '</div>' +
     '<div class="pv-meta-grid">' +
@@ -3302,17 +3314,17 @@ function buildBillSheetHtml(rec) {
     '</table>' +
     '<div style="margin-top:8px;font-size:12px;font-weight:700;color:#111827;">Total in Words: ' + numberToEnglishWords(totalAmount) + '</div>' +
     '<div class="pv-bank-box">' +
-      '<div class="pv-bank-info"><b>Radhey Enterprises — Payment &amp; Verify Details</b>' +
-        'UPI / PhonePe / GPay: 9956892916<br>Amount: ₹' + totalAmount.toFixed(2) + '<br>' +
+      '<div class="pv-bank-info"><b>' + compName + ' — Payment &amp; Verify Details</b>' +
+        'UPI / PhonePe / GPay: ' + compUpi + '<br>UDYAM: ' + compUdyam + '<br>Amount: ₹' + totalAmount.toFixed(2) + '<br>' +
         'Bill Link: <a href="' + billUrl + '" target="_blank" style="word-break:break-all;font-size:10px;">Open Online Bill</a><br>' +
-        'Thank you for choosing Radhey Enterprises!' +
+        'Thank you for choosing ' + compName + '!' +
       '</div>' +
       '<div class="pv-qr-wrap" style="text-align:center;flex-shrink:0;">' +
         makeQrSvg(billUrl, 96) +
         '<div style="font-size:10px;color:#374151;margin-top:3px;font-weight:700;">Scan to View Bill</div>' +
       '</div>' +
     '</div>' +
-    '<div class="pv-sign-row">For <b>Radhey Enterprises</b><br><br>Authorised Signatory</div>';
+    '<div class="pv-sign-row">For <b>' + compName + '</b><br><br>Authorised Signatory</div>';
 }
 
 function checkPublicBillLink() {
