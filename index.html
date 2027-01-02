@@ -5088,51 +5088,29 @@ function rejectPendingAgent(reqId) {
 function deleteApprovedAgent(agentId) {
   if (!isAdminLoggedIn) return;
   var targetId = String(agentId || '').trim();
-  if (!targetId) { alert('Agent ID nahi mila.'); return; }
-  if (!db || !isFirebaseLive) {
-    alert('Firebase server connect nahi hai. Delete nahi kiya gaya.');
+  if (!targetId) return;
+  if (!isFirebaseLive || !db) {
+    alert('Firebase connect nahi hai. Server se delete karne ke liye pehle Firebase connection check karein.');
     return;
   }
-  if (!confirm('Kya aap Agent ' + targetId + ' ko Firebase se permanently delete karna chahte hain?')) return;
-
-  // Always resolve the real Firestore document first; never assume UI ID == document ID.
+  if (!confirm('Kya aap Agent ' + targetId + ' ko permanently Firebase se delete karna chahte hain?')) return;
+  // Search by both document ID and stored agent ID. Earlier code assumed both were identical.
   db.collection('agents').get().then(function(snapshot) {
-    var docs = snapshot.docs.filter(function(doc) {
+    var matches = snapshot.docs.filter(function(doc) {
       var data = doc.data() || {};
-      return String(doc.id) === targetId ||
-        String(data.id || '').trim() === targetId ||
-        String(data.agentId || '').trim() === targetId;
+      return String(doc.id) === targetId || String(data.id || data.agentId || '') === targetId;
     });
-    if (!docs.length) throw new Error('Agent Firestore mein nahi mila. Ho sakta hai ID pehle hi delete ho chuki ho.');
-    var batch = db.batch();
-    docs.forEach(function(doc) { batch.delete(doc.ref); });
-    return batch.commit().then(function() {
-      return db.collection('agents').get();
-    }).then(function(check) {
-      var stillThere = check.docs.some(function(doc) {
-        var data = doc.data() || {};
-        return String(doc.id) === targetId ||
-          String(data.id || '').trim() === targetId ||
-          String(data.agentId || '').trim() === targetId;
-      });
-      if (stillThere) throw new Error('Firebase ne delete confirm nahi kiya. Firestore Rules check karein.');
-      return docs.length;
-    });
-  }).then(function(count) {
-    agentsList = agentsList.filter(function(a) {
-      return String(a.id || a.agentId || '').trim() !== targetId;
-    });
+    if (!matches.length) throw new Error('Firestore agents collection mein Agent ID ' + targetId + ' nahi mila.');
+    return Promise.all(matches.map(function(doc) { return doc.ref.delete(); }));
+  }).then(function() {
+    agentsList = agentsList.filter(function(a) { return String(a.id || a.agentId || '').trim() !== targetId; });
     safeSet('radhey_agents_list', agentsList);
-    safeSet('radhey_bank_' + targetId, null);
-    if (loggedInAgent && String(loggedInAgent.id || '').trim() === targetId) logoutAgent();
-    renderCustomerReviewsAndRatings();
-    updateSelectedAgentUpi();
-    renderAdminDashboard();
-    searchByMobileNumber();
-    alert('Agent ' + targetId + ' permanently delete ho gaya (' + count + ' Firestore record).');
+    if (loggedInAgent && String(loggedInAgent.id) === targetId) logoutAgent();
+    renderCustomerReviewsAndRatings(); updateSelectedAgentUpi(); renderAdminDashboard(); searchByMobileNumber();
+    alert('Agent ' + targetId + ' Firebase se delete ho gaya.');
   }).catch(function(err) {
     console.error('Agent delete failed:', err);
-    alert('Agent delete nahi hua: ' + (err.code ? err.code + ' — ' : '') + (err.message || 'Firebase error'));
+    alert('Agent delete nahi hua: ' + (err.message || err.code || 'Firebase error'));
   });
 }
 
@@ -5141,63 +5119,38 @@ function deleteCustomerJob(bookingId) {
   var selected = jobsList.find(function(j) {
     return String(j.bookingId || j.firestoreDocId || j.id || '') === String(bookingId);
   });
-  if (!selected) { alert('Booking nahi mili. Page refresh karke dobara dekhein.'); return; }
-  if (!db || !isFirebaseLive) {
-    alert('Firebase server connect nahi hai. Delete nahi kiya gaya.');
+  if (!selected) { alert('Customer booking nahi mili. Page refresh karke dobara dekhein.'); return; }
+  if (!isFirebaseLive || !db) {
+    alert('Firebase connect nahi hai. Server se delete karne ke liye pehle Firebase connection check karein.');
     return;
   }
-  var phone = String(selected.phone || selected.mobile || '').replace(/\D/g, '');
+  var customerPhone = String(selected.phone || '').replace(/\D/g, '');
   var customerName = String(selected.name || selected.customer || '').trim();
-  if (!confirm((customerName || 'Is customer') + ' ki saari bookings/complaints Firebase se permanently delete karni hain?')) return;
-
-  // jobs is the customer/booking store used by this portal. Match by document ID,
-  // stored booking ID, and normalized phone to remove all records for this customer.
+  if (!confirm('Customer ' + (customerName || bookingId) + ' ki saari bookings Firebase se permanently delete karni hain? Ye action wapas nahi hoga.')) return;
+  // Read the actual Firestore document references; bookingId is not always the document ID.
   db.collection('jobs').get().then(function(snapshot) {
-    var docs = snapshot.docs.filter(function(doc) {
+    var matches = snapshot.docs.filter(function(doc) {
       var data = doc.data() || {};
-      var docPhone = String(data.phone || data.mobile || data.mobileNumber || '').replace(/\D/g, '');
-      var samePhone = phone.length >= 10 && docPhone.slice(-10) === phone.slice(-10);
-      var sameBooking = String(doc.id) === String(bookingId) ||
-        String(data.bookingId || data.id || '') === String(bookingId);
-      return samePhone || sameBooking;
+      var phone = String(data.phone || '').replace(/\D/g, '');
+      var sameCustomer = customerPhone && phone && phone === customerPhone;
+      var sameBooking = String(doc.id) === String(bookingId) || String(data.bookingId || '') === String(bookingId);
+      return sameCustomer || sameBooking;
     });
-    if (!docs.length) throw new Error('Firestore jobs mein matching customer record nahi mila.');
-    // Commit in batches to avoid Firestore's 500-write limit.
-    var chunks = [];
-    for (var i = 0; i < docs.length; i += 400) chunks.push(docs.slice(i, i + 400));
-    return chunks.reduce(function(chain, chunk) {
-      return chain.then(function() {
-        var batch = db.batch();
-        chunk.forEach(function(doc) { batch.delete(doc.ref); });
-        return batch.commit();
+    if (!matches.length) throw new Error('Firestore jobs collection mein matching booking nahi mili.');
+    return Promise.all(matches.map(function(doc) { return doc.ref.delete(); })).then(function() {
+      var removedIds = matches.map(function(doc) { var d = doc.data() || {}; return String(d.bookingId || doc.id); });
+      jobsList = jobsList.filter(function(j) {
+        var id = String(j.bookingId || j.firestoreDocId || j.id || '');
+        var phone = String(j.phone || '').replace(/\D/g, '');
+        return removedIds.indexOf(id) < 0 && !(customerPhone && phone === customerPhone);
       });
-    }, Promise.resolve()).then(function() {
-      return db.collection('jobs').get().then(function(check) {
-        var remains = check.docs.some(function(doc) {
-          var data = doc.data() || {};
-          var docPhone = String(data.phone || data.mobile || data.mobileNumber || '').replace(/\D/g, '');
-          var samePhone = phone.length >= 10 && docPhone.slice(-10) === phone.slice(-10);
-          return samePhone || String(doc.id) === String(bookingId) ||
-            String(data.bookingId || data.id || '') === String(bookingId);
-        });
-        if (remains) throw new Error('Delete ke baad bhi record mila. Firestore Rules/permissions check karein.');
-        return docs.length;
-      });
+      safeSet('radhey_jobs', jobsList);
+      renderAdminDashboard(); searchByMobileNumber();
+      alert('Customer ki ' + matches.length + ' booking(s) Firebase se delete ho gayi.');
     });
-  }).then(function(count) {
-    jobsList = jobsList.filter(function(j) {
-      var rowPhone = String(j.phone || j.mobile || '').replace(/\D/g, '');
-      var samePhone = phone.length >= 10 && rowPhone.slice(-10) === phone.slice(-10);
-      var sameBooking = String(j.bookingId || j.firestoreDocId || j.id || '') === String(bookingId);
-      return !samePhone && !sameBooking;
-    });
-    safeSet('radhey_jobs', jobsList);
-    renderAdminDashboard();
-    searchByMobileNumber();
-    alert('Customer ke ' + count + ' record Firebase se permanently delete ho gaye.');
   }).catch(function(err) {
     console.error('Customer delete failed:', err);
-    alert('Customer delete nahi hua: ' + (err.code ? err.code + ' — ' : '') + (err.message || 'Firebase error'));
+    alert('Delete server par complete nahi hua: ' + (err.message || err.code || 'Firebase error'));
   });
 }
 
