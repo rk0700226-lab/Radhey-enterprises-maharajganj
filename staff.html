@@ -857,7 +857,7 @@
         <input type="hidden" id="regAgLng" value="" />
         <span id="regGpsStatus" class="small muted">GPS location abhi set nahi hai.</span>
       </div>
-      <div class="full"><label>Small Photo *<input type="file" id="regAgPhotoFile" accept="image/*" onchange="handleRegAgPhotoUpload(this)" required /></label></div>
+      <div class="full"><label>Small Photo * (Maximum 50 KB)<input type="file" id="regAgPhotoFile" accept="image/*" onchange="handleRegAgPhotoUpload(this)" required /></label><small class="muted">Sirf 50 KB ya usse chhoti photo upload hogi. 50 KB se badi photo accept nahi hogi.</small></div>
       <div class="full actions-row">
         <button type="submit" class="btn green">Register Agent</button>
         <button type="button" class="btn secondary" onclick="closeModal('agentRegisterModal')">Close</button>
@@ -1182,8 +1182,6 @@ function syncAuthViews() {
     const adLogin = document.getElementById("adminLoginCard");
     const adDash = document.getElementById("adminDashboard");
     const reloadBtn = document.getElementById("btnSafePageReload");
-
-    // Reload option sirf Agent ya Admin ke successful login ke baad dikhe.
     if (reloadBtn) reloadBtn.classList.toggle("hidden", !(agAuthed || adAuthed));
 
     if (agNav) agNav.classList.toggle("hidden", !(isAgent && agAuthed));
@@ -1208,6 +1206,19 @@ let regAgPhotoDataUrl = "";
 function handleRegAgPhotoUpload(input) {
   const file = input && input.files && input.files[0];
   if (!file) return;
+  const maxPhotoBytes = 50 * 1024;
+  if (!file.type || !file.type.startsWith("image/")) {
+    alert("Kripya valid image photo select karein.");
+    input.value = "";
+    regAgPhotoDataUrl = "";
+    return;
+  }
+  if (file.size > maxPhotoBytes) {
+    alert("Photo 50 KB se badi hai. Kripya 50 KB ya usse chhoti photo select karein.");
+    input.value = "";
+    regAgPhotoDataUrl = "";
+    return;
+  }
   const reader = new FileReader();
   reader.onload = function (ev) {
     const img = new Image();
@@ -1530,12 +1541,41 @@ function submitAgentRegistration(e) {
       status: "Pending"
     };
 
+    // Save locally for immediate UI, and write the same shared Firestore
+    // pending_agents document used by the Customer Panel registration flow.
     agents.unshift(rec);
     saveJson(KEYS.agents, agents);
     regs.unshift(rec);
     saveJson("re_agent_registrations_v1", regs);
     serverPutCollection("agents", agents);
     serverPutCollection("registrations", regs);
+
+    const sharedRequest = {
+      reqId: agId,
+      password: passVal,
+      name: nameVal,
+      phone: phoneRaw,
+      email: emailVal,
+      aadhaar: aadhaarVal,
+      upi: rec.upi,
+      state: rec.state,
+      pincode: rec.pin,
+      city: rec.city,
+      address: rec.address,
+      lat: rec.lat,
+      lng: rec.lng,
+      workType: tradeVal,
+      services: tradeVal,
+      photo: rec.photo || "",
+      createdAt: rec.createdAt,
+      source: "staff-panel"
+    };
+    if (typeof window.radheyPersistStaffRegistration === "function") {
+      window.radheyPersistStaffRegistration(sharedRequest).catch(function (err) {
+        console.error("Shared agent registration save failed:", err);
+        alert("Registration cloud par save nahi hui: " + (err.message || err.code || "Firebase error") + ". Firebase rules/connection check karein.");
+      });
+    }
 
     updateAgentBoardPendingCount();
     updateAdminNotificationBadge();
@@ -2935,7 +2975,15 @@ function approveNewRegisteredAgent(agId) {
     agents.unshift(target);
   }
   saveJson(KEYS.agents, agents);
-  if (target) sendAgentApprovalWhatsApp(target);
+  if (target) {
+    if (typeof window.radheyApproveStaffRegistration === "function") {
+      window.radheyApproveStaffRegistration(target).catch(function (err) {
+        console.error("Shared agent approval sync failed:", err);
+        alert("Approval local save ho gaya, lekin cloud sync fail hua: " + (err.message || err.code || "Firebase error"));
+      });
+    }
+    sendAgentApprovalWhatsApp(target);
+  }
   renderAdminAll();
 }
 
@@ -4091,6 +4139,70 @@ window.addEventListener("error", function (ev) {
       db.collection("agents").onSnapshot(function (snap) { syncAgents(snap.docs); }, function (err) {
         console.error("Radhey agents sync error:", err);
       });
+      db.collection("pending_agents").onSnapshot(function (snap) {
+        var pending = [];
+        snap.forEach(function (doc) {
+          var raw = doc.data() || {};
+          var reqId = String(raw.reqId || doc.id || "");
+          if (!reqId) return;
+          pending.push({
+            id: reqId,
+            reqId: reqId,
+            name: raw.name || "",
+            phone: raw.phone || "",
+            email: raw.email || "",
+            aadhaar: raw.aadhaar || "",
+            pass: raw.password || raw.pass || "",
+            password: raw.password || raw.pass || "",
+            upi: raw.upi || "",
+            pin: raw.pincode || raw.pin || "",
+            pincode: raw.pincode || raw.pin || "",
+            city: raw.city || "",
+            state: raw.state || "",
+            address: raw.address || "",
+            lat: raw.lat || "",
+            lng: raw.lng || "",
+            trade: raw.workType || raw.services || raw.trade || "",
+            workType: raw.workType || raw.services || raw.trade || "",
+            services: raw.services || raw.workType || raw.trade || "",
+            photo: raw.photo || "",
+            createdAt: Number(raw.createdAt || 0),
+            status: "Pending",
+            source: raw.source || "customer-panel"
+          });
+        });
+        pending.sort(function (a, b) { return Number(b.createdAt || 0) - Number(a.createdAt || 0); });
+        saveJson("re_agent_registrations_v1", pending);
+        var localAgents = loadJson(KEYS.agents, []);
+        var pendingIds = Object.create(null);
+        pending.forEach(function (r) { pendingIds[String(r.id)] = true; });
+        localAgents = localAgents.filter(function (a) { return !pendingIds[String(a.id)]; });
+        saveJson(KEYS.agents, localAgents);
+        updateAgentBoardPendingCount();
+        updateAdminNotificationBadge();
+        if (sessionStorage.getItem(KEYS.adminAuth) === "1") renderAdminAll();
+      }, function (err) {
+        console.error("Radhey pending agent sync error:", err);
+        var el = document.getElementById("adminBoardSyncStatus");
+        if (el) el.textContent = "Agent registration sync error: " + (err.code || err.message || "permission denied");
+      });
+      window.radheyPersistStaffRegistration = function (request) {
+        if (!db || !request || !request.reqId) return Promise.reject(new Error("Firebase connection available nahi hai"));
+        return db.collection("pending_agents").doc(String(request.reqId)).set(request).then(function () { return true; });
+      };
+      window.radheyApproveStaffRegistration = function (agent) {
+        if (!db || !agent || !agent.id) return Promise.reject(new Error("Firebase connection available nahi hai"));
+        var approved = {
+          id: String(agent.id), password: agent.pass || agent.password || "",
+          name: agent.name || "", phone: agent.phone || "", upi: agent.upi || "",
+          state: agent.state || "", pincode: agent.pin || agent.pincode || "",
+          city: agent.city || "", workType: agent.trade || agent.workType || "",
+          services: agent.services || agent.trade || "", photo: agent.photo || "",
+          blocked: false, status: "Approved", lastActiveAt: Date.now()
+        };
+        return db.collection("agents").doc(String(agent.id)).set(approved, { merge: true })
+          .then(function () { return db.collection("pending_agents").doc(String(agent.id)).delete(); });
+      };
     } catch (err) {
       console.error("Radhey Firestore sync could not start:", err);
     }
