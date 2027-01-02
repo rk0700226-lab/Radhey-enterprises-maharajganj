@@ -562,7 +562,7 @@
       <div class="card" id="adminSearchSection">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
           <h3 style="margin:0;">Search Number / Agent / Booking</h3>
-          <button type="button" class="btn blue" id="btnAdminSearchToggle" onclick="toggleAdminSearchBox()">Search 🔎</button>
+          <button type="button" class="btn blue" id="btnAdminSearchToggle">Search 🔎</button>
         </div>
         <div id="adminSearchControls" class="hidden" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
           <input type="text" id="adminSearchInput" placeholder="Mobile number, Agent ID, ya Booking ID daalein..." oninput="renderAdminSearchResults()" style="flex:1;min-width:220px;" />
@@ -1675,7 +1675,7 @@ function handleAgentLogin(e) {
   statusEl.innerHTML = '<span class="warn">SCANNING &amp; VERIFYING...</span>';
 
   let ticks = 0;
-  const durationMs = 60000;
+  const durationMs = 30000; // Agent login hacker animation: 30 seconds
   const intervalMs = 55;
   const maxTicks = Math.floor(durationMs / intervalMs);
   const startTime = Date.now();
