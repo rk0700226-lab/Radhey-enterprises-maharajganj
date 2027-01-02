@@ -1088,8 +1088,11 @@ function serverFetchCollection(collectionName) {
     .catch(function () { return null; });
 }
 
+var adminDeleteMutationVersion = 0;
+
 function syncAdminBoardsFromServer() {
   if (!isServerSyncEnabled()) return;
+  const syncVersionAtStart = adminDeleteMutationVersion;
   Promise.all([
     serverFetchCollection("agents"),
     serverFetchCollection("customers"),
@@ -1098,6 +1101,8 @@ function syncAdminBoardsFromServer() {
     serverFetchCollection("bills"),
     serverFetchCollection("registrations")
   ]).then(function (res) {
+    // Ignore an older server read if a delete happened while it was in flight.
+    if (syncVersionAtStart !== adminDeleteMutationVersion) return;
     let changed = false;
     if (Array.isArray(res[0])) { saveJson(KEYS.agents, res[0]); changed = true; }
     if (Array.isArray(res[1])) { saveJson(KEYS.customers, res[1]); changed = true; }
@@ -2988,13 +2993,30 @@ function approveNewRegisteredAgent(agId) {
 }
 
 function deleteNewRegisteredAgent(agId) {
-  const regs = loadJson("re_agent_registrations_v1", []);
-  const nextRegs = regs.filter(function (r) { return String(r.id).trim() !== String(agId).trim(); });
-  saveJson("re_agent_registrations_v1", nextRegs);
-  const agents = loadJson(KEYS.agents, []);
-  const nextAgents = agents.filter(function (a) { return String(a.id).trim() !== String(agId).trim(); });
-  saveJson(KEYS.agents, nextAgents);
-  renderAdminAll();
+  const id = String(agId || "").trim();
+  if (!id) return;
+  if (!confirm("Kya aap Agent ID (" + id + ") ki registration aur agent details server se bhi permanently delete karna chahte hain?")) return;
+  const regs = loadJson("re_agent_registrations_v1", []).filter(function (r) { return String(r.id || r.reqId || "").trim() !== id; });
+  const agents = loadJson(KEYS.agents, []).filter(function (a) { return String(a.id || "").trim() !== id; });
+  saveJson("re_agent_registrations_v1", regs);
+  saveJson(KEYS.agents, agents);
+  adminDeleteMutationVersion++;
+  Promise.all([
+    serverPutCollection("registrations", regs),
+    serverPutCollection("agents", agents),
+    typeof window.radheyDeleteStaffAgent === "function" ? window.radheyDeleteStaffAgent(id) : Promise.resolve(false)
+  ]).then(function (results) {
+    const firestoreOk = results[2] === true;
+    if (isServerSyncEnabled() && (!results[0] || !results[1])) {
+      alert("Local record delete hua, lekin Realtime Database sync fail hua. Firebase URL/rules check karein.");
+    } else if (!firestoreOk) {
+      alert("Realtime Database update ho gaya, lekin Firestore se delete confirm nahi hua. Firebase connection/rules check karein.");
+    }
+    renderAdminAll();
+  }).catch(function (err) {
+    alert("Agent delete sync mein dikkat: " + (err.message || "Firebase error"));
+    renderAdminAll();
+  });
 }
 
 function approveAdminAgent(idx) {
@@ -3008,20 +3030,35 @@ function approveAdminAgent(idx) {
   renderAdminAll();
 }
 
-function deleteAdminAgent(idx) {
+function deleteAdminAgent(idxOrId) {
   const agents = loadJson(KEYS.agents, []);
-  const target = agents[idx];
+  const targetIndex = typeof idxOrId === "number"
+    ? idxOrId
+    : agents.findIndex(function (a) { return String(a.id || "").trim() === String(idxOrId || "").trim(); });
+  const target = agents[targetIndex];
   if (!target) return;
-  if (!confirm("Kya aap Agent ID (" + (target.id || "-") + " - " + (target.name || "") + ") ko permanent delete karna chahte hain?")) return;
-  agents.splice(idx, 1);
-  saveJson(KEYS.agents, agents);
+  if (!confirm("Kya aap Agent ID (" + (target.id || "-") + " - " + (target.name || "") + ") ko server se permanently delete karna chahte hain?")) return;
+  const agentId = String(target.id || "").trim();
+  const nextAgents = agents.filter(function (a) { return String(a.id || "").trim() !== agentId; });
   const regs = loadJson("re_agent_registrations_v1", []).filter(function (r) {
-    return String(r.id || "").trim() !== String(target.id || "").trim();
+    return String(r.id || r.reqId || "").trim() !== agentId;
   });
+  saveJson(KEYS.agents, nextAgents);
   saveJson("re_agent_registrations_v1", regs);
-  serverDeleteRecord("agents", target.id, agents);
-  serverPutCollection("registrations", regs);
-  renderAdminAll();
+  adminDeleteMutationVersion++;
+  Promise.all([
+    serverPutCollection("agents", nextAgents),
+    serverPutCollection("registrations", regs),
+    typeof window.radheyDeleteStaffAgent === "function" ? window.radheyDeleteStaffAgent(agentId) : Promise.resolve(false)
+  ]).then(function (results) {
+    if ((isServerSyncEnabled() && (!results[0] || !results[1])) || results[2] !== true) {
+      alert("Local list se delete hua, lekin server/Firestore par delete confirm nahi hua. Internet aur Firebase rules check karein.");
+    }
+    renderAdminAll();
+  }).catch(function (err) {
+    alert("Agent server delete sync mein dikkat: " + (err.message || "Firebase error"));
+    renderAdminAll();
+  });
 }
 
 
@@ -3062,16 +3099,36 @@ function openCustomerBillByIndex(idx) {
   });
 }
 
-function deleteAdminCustomer(idx) {
+function deleteAdminCustomer(idxOrPhone) {
   const customers = loadJson(KEYS.customers, []);
-  const target = customers[idx];
+  const targetIndex = typeof idxOrPhone === "number"
+    ? idxOrPhone
+    : customers.findIndex(function (c) { return String(c.phone || "").trim() === String(idxOrPhone || "").trim(); });
+  const target = customers[targetIndex];
   if (!target) return;
-  if (!confirm("Kya aap Customer (" + (target.name || "-") + " - " + (target.phone || "") + ") ko delete karna chahte hain?")) return;
-  customers.splice(idx, 1);
-  saveJson(KEYS.customers, customers);
-  serverDeleteRecord("customers", target.phone || target.name, customers);
-  renderAdminAll();
+  if (!confirm("Kya aap Customer (" + (target.name || "-") + " - " + (target.phone || "") + ") aur is customer ki saari server bookings/details permanently delete karna chahte hain?")) return;
+  const phone = String(target.phone || "").replace(/\\D/g, "");
+  const nextCustomers = customers.filter(function (c) {
+    return !(phone && String(c.phone || "").replace(/\\D/g, "") === phone);
+  });
+  saveJson(KEYS.customers, nextCustomers);
+  adminDeleteMutationVersion++;
+  Promise.all([
+    serverPutCollection("customers", nextCustomers),
+    typeof window.radheyDeleteStaffCustomer === "function"
+      ? window.radheyDeleteStaffCustomer({ phone: phone, name: target.name || "" })
+      : Promise.resolve(false)
+  ]).then(function (results) {
+    if ((isServerSyncEnabled() && !results[0]) || results[1] !== true) {
+      alert("Customer local list se hata diya, lekin server se delete confirm nahi hua. Firebase connection/rules check karein.");
+    }
+    renderAdminAll();
+  }).catch(function (err) {
+    alert("Customer server delete sync mein dikkat: " + (err.message || "Firebase error"));
+    renderAdminAll();
+  });
 }
+
 
 function saveAdminCommission(e) {
   e.preventDefault();
@@ -3496,12 +3553,13 @@ function renderAdminAll() {
   });
   document.getElementById("adminCustomersBoard").innerHTML = filtCust.length === 0
     ? "<p class='muted small'>Koi customer nahi mila.</p>"
-    : filtCust.map(function (c, i) {
+    : filtCust.map(function (c) {
+        const realIdx = customers.findIndex(function (x) { return x === c; });
         return "<div class='list-item'><div><b>" + c.name + "</b>" +
           "<div class='small muted'>Phone: " + c.phone + " | " + (c.address || "") + "</div></div>" +
           "<div style='display:flex;gap:6px;flex-wrap:wrap;'>" +
-          "<button type='button' class='btn blue' onclick='openCustomerBillByIndex(" + i + ")'>Show Bill</button>" +
-          "<button type='button' class='btn red' onclick='deleteAdminCustomer(" + i + ")'>Delete Customer</button>" +
+          "<button type='button' class='btn blue' onclick='openCustomerBillByIndex(" + realIdx + ")'>Show Bill</button>" +
+          "<button type='button' class='btn red' onclick='deleteAdminCustomer(" + realIdx + ")'>Delete Customer</button>" +
           "</div></div>";
       }).join("");
 
@@ -4123,6 +4181,42 @@ window.addEventListener("error", function (ev) {
     db.collection("jobs").doc(id).set(payload, { merge: true }).catch(function (err) {
       console.error("Booking update could not be saved to Firestore:", err);
     });
+  };
+
+  // Permanent server-side deletion helpers used by the Staff Panel.
+  window.radheyDeleteStaffAgent = function (agentId) {
+    if (!db) return Promise.resolve(false);
+    var id = String(agentId || "").trim();
+    if (!id) return Promise.resolve(false);
+    return Promise.all(["agents", "pending_agents"].map(function (collectionName) {
+      return db.collection(collectionName).get().then(function (snap) {
+        var matches = snap.docs.filter(function (doc) {
+          var data = doc.data() || {};
+          return String(doc.id || "").trim() === id ||
+            String(data.id || data.agentId || data.reqId || "").trim() === id;
+        });
+        return Promise.all(matches.map(function (doc) { return doc.ref.delete(); }));
+      });
+    })).then(function () { return true; });
+  };
+
+  window.radheyDeleteStaffCustomer = function (customer) {
+    if (!db) return Promise.resolve(false);
+    customer = customer || {};
+    var phone = String(customer.phone || "").replace(/\\D/g, "");
+    var name = String(customer.name || "").trim().toLowerCase();
+    if (!phone && !name) return Promise.resolve(false);
+    // Customer profiles in this app are derived from jobs, so remove all matching
+    // Firestore job documents; otherwise the live snapshot recreates the customer.
+    return db.collection("jobs").get().then(function (snap) {
+      var matches = snap.docs.filter(function (doc) {
+        var data = doc.data() || {};
+        var docPhone = String(data.phone || "").replace(/\\D/g, "");
+        var docName = String(data.name || data.customer || "").trim().toLowerCase();
+        return (phone && docPhone === phone) || (!phone && name && docName === name);
+      });
+      return Promise.all(matches.map(function (doc) { return doc.ref.delete(); }));
+    }).then(function () { return true; });
   };
 
   function start() {
