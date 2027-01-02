@@ -3854,21 +3854,12 @@ function getActiveBillRecord(base) {
 }
 
 function buildBillPublicLink(rec) {
-  const code = String(rec.invNo || ("BILL-" + Date.now())).trim();
-  try {
-    const map = loadJson("re_short_bills_v1", {});
-    map[code] = rec;
-    saveJson("re_short_bills_v1", map);
-    if (isServerSyncEnabled()) {
-      fetch(serverCollectionUrl("short_bills", code), {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(rec)
-      }).catch(function () {});
-    }
-  } catch (e) {}
+  // Public bill links carry a read-only copy of the bill, so they work
+  // on another phone without relying on the sender's localStorage.
+  const json = JSON.stringify(rec || {});
+  const token = encodeURIComponent(btoa(unescape(encodeURIComponent(json))));
   const baseUrl = "https://rk0700226-lab.github.io/Radhey-enterprises-maharajganj/staff.html";
-  return baseUrl + "?bill=" + encodeURIComponent(code);
+  return baseUrl + "?bill=" + token;
 }
 
 function downloadCurrentBillFile(rec) {
