@@ -4091,7 +4091,8 @@ window.addEventListener("error", function (ev) {
       phone: raw.phone || "",
       service: raw.service || "",
       status: status,
-      code: raw.completionCode || raw.code || "",
+      // Older bookings may not have a code; assign one once and persist it below.
+      code: String(raw.completionCode || raw.code || Math.floor(1000 + Math.random() * 9000)),
       amount: Number(raw.amount || raw.paidAmount || 0),
       address: raw.address || "",
       city: raw.city || raw.district || "Maharajganj",
@@ -4118,6 +4119,12 @@ window.addEventListener("error", function (ev) {
       if (raw.type && String(raw.type).toLowerCase() !== 'booking') return;
       var incoming = normalizeBooking(raw, doc.id);
       merged.push(incoming);
+      // Save a generated code for legacy bookings so it stays identical across devices.
+      if (!String(raw.completionCode || raw.code || '').trim() && incoming.code) {
+        doc.ref.set({ completionCode: incoming.code }, { merge: true }).catch(function (err) {
+          console.error('Booking completion code could not be saved:', err);
+        });
+      }
       var phone = String(incoming.phone || '').replace(/\D/g, '');
       if (phone) {
         customersByPhone[phone] = {
@@ -4174,7 +4181,7 @@ window.addEventListener("error", function (ev) {
       acceptedByAgentId: booking.acceptedByAgentId || "",
       rejectedByAgentIds: Array.isArray(booking.rejectedByAgentIds) ? booking.rejectedByAgentIds : [],
       amount: Number(booking.amount || 0),
-      completionCode: booking.code || "",
+      completionCode: String(booking.code || booking.completionCode || ""),
       completedAt: booking.completedAt || "",
       updatedAt: Date.now()
     };
