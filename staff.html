@@ -2995,27 +2995,22 @@ function approveNewRegisteredAgent(agId) {
 function deleteNewRegisteredAgent(agId) {
   const id = String(agId || "").trim();
   if (!id) return;
-  if (!confirm("Kya aap Agent ID (" + id + ") ki registration aur agent details server se bhi permanently delete karna chahte hain?")) return;
-  const regs = loadJson("re_agent_registrations_v1", []).filter(function (r) { return String(r.id || r.reqId || "").trim() !== id; });
-  const agents = loadJson(KEYS.agents, []).filter(function (a) { return String(a.id || "").trim() !== id; });
-  saveJson("re_agent_registrations_v1", regs);
-  saveJson(KEYS.agents, agents);
-  adminDeleteMutationVersion++;
-  Promise.all([
-    serverPutCollection("registrations", regs),
-    serverPutCollection("agents", agents),
-    typeof window.radheyDeleteStaffAgent === "function" ? window.radheyDeleteStaffAgent(id) : Promise.resolve(false)
-  ]).then(function (results) {
-    const firestoreOk = results[2] === true;
-    if (isServerSyncEnabled() && (!results[0] || !results[1])) {
-      alert("Local record delete hua, lekin Realtime Database sync fail hua. Firebase URL/rules check karein.");
-    } else if (!firestoreOk) {
-      alert("Realtime Database update ho gaya, lekin Firestore se delete confirm nahi hua. Firebase connection/rules check karein.");
-    }
+  if (!confirm("Kya aap Agent ID (" + id + ") ki registration aur agent details server se permanently delete karna chahte hain?")) return;
+  const deleteFn = window.radheyDeleteStaffAgent;
+  if (typeof deleteFn !== "function") {
+    alert("Firebase delete service available nahi hai. Internet/Firebase connection check karein.");
+    return;
+  }
+  deleteFn(id).then(function () {
+    const regs = loadJson("re_agent_registrations_v1", []).filter(function (r) { return String(r.id || r.reqId || "").trim() !== id; });
+    const agents = loadJson(KEYS.agents, []).filter(function (a) { return String(a.id || "").trim() !== id; });
+    saveJson("re_agent_registrations_v1", regs);
+    saveJson(KEYS.agents, agents);
+    adminDeleteMutationVersion++;
     renderAdminAll();
+    alert("Agent aur uski registration server se delete ho gayi.");
   }).catch(function (err) {
-    alert("Agent delete sync mein dikkat: " + (err.message || "Firebase error"));
-    renderAdminAll();
+    alert("Agent server se delete nahi hua: " + (err.message || err.code || "Firebase error") + ". Firebase Rules mein delete permission check karein.");
   });
 }
 
@@ -3037,27 +3032,23 @@ function deleteAdminAgent(idxOrId) {
     : agents.findIndex(function (a) { return String(a.id || "").trim() === String(idxOrId || "").trim(); });
   const target = agents[targetIndex];
   if (!target) return;
-  if (!confirm("Kya aap Agent ID (" + (target.id || "-") + " - " + (target.name || "") + ") ko server se permanently delete karna chahte hain?")) return;
   const agentId = String(target.id || "").trim();
-  const nextAgents = agents.filter(function (a) { return String(a.id || "").trim() !== agentId; });
-  const regs = loadJson("re_agent_registrations_v1", []).filter(function (r) {
-    return String(r.id || r.reqId || "").trim() !== agentId;
-  });
-  saveJson(KEYS.agents, nextAgents);
-  saveJson("re_agent_registrations_v1", regs);
-  adminDeleteMutationVersion++;
-  Promise.all([
-    serverPutCollection("agents", nextAgents),
-    serverPutCollection("registrations", regs),
-    typeof window.radheyDeleteStaffAgent === "function" ? window.radheyDeleteStaffAgent(agentId) : Promise.resolve(false)
-  ]).then(function (results) {
-    if ((isServerSyncEnabled() && (!results[0] || !results[1])) || results[2] !== true) {
-      alert("Local list se delete hua, lekin server/Firestore par delete confirm nahi hua. Internet aur Firebase rules check karein.");
-    }
+  if (!agentId) { alert("Agent ID nahi mila, delete nahi kar sakte."); return; }
+  if (!confirm("Kya aap Agent ID (" + agentId + " - " + (target.name || "") + ") ko server se permanently delete karna chahte hain?")) return;
+  if (typeof window.radheyDeleteStaffAgent !== "function") {
+    alert("Firebase delete service available nahi hai. Internet/Firebase connection check karein.");
+    return;
+  }
+  window.radheyDeleteStaffAgent(agentId).then(function () {
+    const nextAgents = loadJson(KEYS.agents, []).filter(function (a) { return String(a.id || "").trim() !== agentId; });
+    const regs = loadJson("re_agent_registrations_v1", []).filter(function (r) { return String(r.id || r.reqId || "").trim() !== agentId; });
+    saveJson(KEYS.agents, nextAgents);
+    saveJson("re_agent_registrations_v1", regs);
+    adminDeleteMutationVersion++;
     renderAdminAll();
+    alert("Agent server se permanently delete ho gaya.");
   }).catch(function (err) {
-    alert("Agent server delete sync mein dikkat: " + (err.message || "Firebase error"));
-    renderAdminAll();
+    alert("Agent delete nahi hua: " + (err.message || err.code || "Firebase error") + ". Firebase Rules mein delete permission check karein.");
   });
 }
 
@@ -3103,29 +3094,31 @@ function deleteAdminCustomer(idxOrPhone) {
   const customers = loadJson(KEYS.customers, []);
   const targetIndex = typeof idxOrPhone === "number"
     ? idxOrPhone
-    : customers.findIndex(function (c) { return String(c.phone || "").trim() === String(idxOrPhone || "").trim(); });
+    : customers.findIndex(function (c) { return String(c.phone || "").replace(/\D/g, "").slice(-10) === String(idxOrPhone || "").replace(/\D/g, "").slice(-10); });
   const target = customers[targetIndex];
   if (!target) return;
-  if (!confirm("Kya aap Customer (" + (target.name || "-") + " - " + (target.phone || "") + ") aur is customer ki saari server bookings/details permanently delete karna chahte hain?")) return;
   const phone = String(target.phone || "").replace(/\D/g, "");
-  const nextCustomers = customers.filter(function (c) {
-    return !(phone && String(c.phone || "").replace(/\D/g, "") === phone);
-  });
-  saveJson(KEYS.customers, nextCustomers);
-  adminDeleteMutationVersion++;
-  Promise.all([
-    serverPutCollection("customers", nextCustomers),
-    typeof window.radheyDeleteStaffCustomer === "function"
-      ? window.radheyDeleteStaffCustomer({ phone: phone, name: target.name || "" })
-      : Promise.resolve(false)
-  ]).then(function (results) {
-    if ((isServerSyncEnabled() && !results[0]) || results[1] !== true) {
-      alert("Customer local list se hata diya, lekin server se delete confirm nahi hua. Firebase connection/rules check karein.");
-    }
+  if (!confirm("Kya aap Customer (" + (target.name || "-") + " - " + (target.phone || "") + ") aur is customer ki saari server bookings/details permanently delete karna chahte hain?")) return;
+  if (typeof window.radheyDeleteStaffCustomer !== "function") {
+    alert("Firebase delete service available nahi hai. Internet/Firebase connection check karein.");
+    return;
+  }
+  window.radheyDeleteStaffCustomer({ phone: phone, name: target.name || "" }).then(function () {
+    const nextCustomers = loadJson(KEYS.customers, []).filter(function (c) {
+      const p = String(c.phone || "").replace(/\D/g, "");
+      return !(phone && p === phone);
+    });
+    saveJson(KEYS.customers, nextCustomers);
+    const nextBookings = loadJson(KEYS.bookings, []).filter(function (b) {
+      const p = String(b.phone || b.mobile || "").replace(/\D/g, "");
+      return !(phone && p === phone);
+    });
+    saveJson(KEYS.bookings, nextBookings);
+    adminDeleteMutationVersion++;
     renderAdminAll();
+    alert("Customer aur uski server bookings/details delete ho gayi.");
   }).catch(function (err) {
-    alert("Customer server delete sync mein dikkat: " + (err.message || "Firebase error"));
-    renderAdminAll();
+    alert("Customer server se delete nahi hua: " + (err.message || err.code || "Firebase error") + ". Firebase Rules mein delete permission check karein.");
   });
 }
 
@@ -4203,7 +4196,9 @@ window.addEventListener("error", function (ev) {
           return String(doc.id || "").trim() === id ||
             String(data.id || "").trim() === id ||
             String(data.agentId || "").trim() === id ||
-            String(data.reqId || "").trim() === id;
+            String(data.agentID || "").trim() === id ||
+            String(data.reqId || "").trim() === id ||
+            String(data.registrationId || "").trim() === id;
         });
         return Promise.all(matches.map(function (doc) { return doc.ref.delete(); }));
       });
@@ -4218,8 +4213,8 @@ window.addEventListener("error", function (ev) {
     if (!phone && !name) return Promise.reject(new Error("Customer phone/name nahi mila"));
     function matchesCustomer(data, docId) {
       data = data || {};
-      var docPhone = String(data.phone || data.mobile || "").replace(/\D/g, "");
-      var docName = String(data.name || data.customer || data.customerName || "").trim().toLowerCase();
+      var docPhone = String(data.phone || data.mobile || data.mobileNumber || data.customerPhone || data.customerMobile || "").replace(/\D/g, "");
+      var docName = String(data.name || data.customer || data.customerName || data.customer_name || "").trim().toLowerCase();
       var idPhone = String(docId || "").replace(/\D/g, "");
       return (!!phone && (docPhone === phone || idPhone === phone)) ||
         (!phone && !!name && docName === name);
